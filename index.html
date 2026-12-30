@@ -580,7 +580,7 @@
   <!-- Global Search Bar -->
   <div style="background: #ffffff; border: 2px solid #2563eb; border-radius: 10px; padding: 6px 10px 6px 14px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 6px -1px rgba(37,99,235,0.2);">
     <span style="font-size: 22px; flex-shrink: 0;">🔍</span>
-    <input type="text" id="todaySearchInput" placeholder="नाम, मोबाइल या बोरी नंबर (11/29-1 या 29-1) खोजें" style="padding: 10px 0; font-size: 18px; font-weight: 800; width: 100%; border: none; outline: none; background: transparent; color: #1e3a8a;" oninput="handleGlobalSearch()" onkeyup="handleGlobalSearch()" onchange="handleGlobalSearch()">
+    <input type="text" id="todaySearchInput" placeholder="नाम, मोबाइल या बोरी नंबर (11/29-1 या 29-1) खोजें" style="padding: 10px 0; font-size: 18px; font-weight: 800; width: 100%; border: none; outline: none; background: transparent; color: #1e3a8a;" oninput="handleGlobalSearchFast()">
     <button type="button" id="voiceSearchBtn" onclick="startVoiceSearch()" title="बोलकर खोजें (Voice Search)" style="background: #dbeafe; color: #1e40af; border: 1.5px solid #93c5fd; border-radius: 50%; width: 40px; height: 40px; font-size: 20px; font-weight: 900; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: all 0.2s;">🎤</button>
     <button type="button" id="clearSearchBtn" onclick="clearSearchInputInstant()" title="सर्च साफ करें (Clear Search)" style="background: #fee2e2; color: #b91c1c; border: 1.5px solid #fca5a5; border-radius: 50%; width: 40px; height: 40px; font-size: 20px; font-weight: 900; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: all 0.2s;">🧹</button>
   </div>
@@ -6499,7 +6499,7 @@
         const displayedBori = String(
           formatBoriNumberLabel(r.date, r.tokenNo, r.customer, r.phone, 0, r.boriLabel || '') || ''
         ).toLowerCase().replace(/^[#]+/, '').trim();
-        const cUid = String(getOrAssignCustomerUid(r.customer, r.phone, false) || '').toLowerCase().trim();
+        const cUid = displayedBori ? '' : String(getOrAssignCustomerUid(r.customer, r.phone, false) || '').toLowerCase().trim();
         const bLabel = String(r.boriLabel || r.boriNo || r.bagNo || '').toLowerCase().replace(/^[#]+/, '').trim();
         const tokStr = (r.tokenNo !== undefined && r.tokenNo !== null && String(r.tokenNo).trim() !== '')
           ? String(r.tokenNo).replace(/^[#]+/, '').trim().toLowerCase()
@@ -6703,6 +6703,15 @@ let activeVoiceRecognition = null;
         }
     }
 
+    let _searchFastTimer = null;
+    function handleGlobalSearchFast() {
+        if (_searchFastTimer) clearTimeout(_searchFastTimer);
+        _searchFastTimer = setTimeout(() => {
+            _searchFastTimer = null;
+            handleGlobalSearch();
+        }, 55);
+    }
+
     function handleGlobalSearch() {
         try {
             const inp = document.getElementById('todaySearchInput');
@@ -6761,46 +6770,40 @@ let activeVoiceRecognition = null;
       let todayList = [];
       if (searchVal !== '') {
           const allRecs = getLedger();
-          const directMatches = allRecs.filter(r => matchesSearchQuery(r, searchVal));
-          const qTrim = String(searchVal).trim();
-          const isNumericOrBoriSearch = /^(बोरी|bori|#)?[0-9]+([\-\/][0-9]+)?$/i.test(qTrim);
+          const dateMsCache = Object.create(null);
+          const getRecDateMs = (dStr) => {
+              if (!dStr) return 0;
+              if (dateMsCache[dStr] !== undefined) return dateMsCache[dStr];
+              const dt = parseRecordDate(dStr);
+              const ms = (dt && !isNaN(dt.getTime())) ? dt.getTime() : 0;
+              dateMsCache[dStr] = ms;
+              return ms;
+          };
 
-          if (isNumericOrBoriSearch && directMatches.length > 0) {
-              const linkedCustKeys = new Set();
-              directMatches.forEach(dm => {
-                  const nKey = String(dm.customer || '').replace(/\s*(जी|जी\.|Ji|ji|JI|ji\.)$/i, '').trim().toLowerCase().replace(/\s+/g, ' ');
-                  const pKey = String(dm.phone || '').replace(/[^0-9]/g, '').slice(-10);
-                  if (nKey && nKey !== 'नकद ग्राहक') linkedCustKeys.add('name:' + nKey);
-                  if (pKey && pKey.length >= 7) linkedCustKeys.add('phone:' + pKey);
-              });
-              const seenIds = new Set();
-              todayList = [];
-              allRecs.forEach(r => {
-                  const nKey = String(r.customer || '').replace(/\s*(जी|जी\.|Ji|ji|JI|ji\.)$/i, '').trim().toLowerCase().replace(/\s+/g, ' ');
-                  const pKey = String(r.phone || '').replace(/[^0-9]/g, '').slice(-10);
-                  const isLinkedCust = (nKey && nKey !== 'नकद ग्राहक' && linkedCustKeys.has('name:' + nKey)) ||
-                                       (pKey && pKey.length >= 7 && linkedCustKeys.has('phone:' + pKey));
-                  if ((matchesSearchQuery(r, searchVal) || isLinkedCust) && !seenIds.has(r.id)) {
-                      seenIds.add(r.id);
-                      todayList.push(r);
-                  }
-              });
-          } else {
-              todayList = directMatches;
-          }
+          // Strictly match only actual matching records (bori search NEVER pulls different bori numbers!)
+          todayList = allRecs.filter(r => matchesSearchQuery(r, searchVal));
 
           // Sort strictly newest first (latest date, latest time, latest timestamp)
           todayList.sort((a, b) => {
-              const dtA = parseRecordDate(a.date);
-              const dtB = parseRecordDate(b.date);
-              const tA = (dtA && !isNaN(dtA.getTime())) ? dtA.getTime() : 0;
-              const tB = (dtB && !isNaN(dtB.getTime())) ? dtB.getTime() : 0;
+              const tA = getRecDateMs(a.date);
+              const tB = getRecDateMs(b.date);
               if (tB !== tA) return tB - tA;
               const mA = parseTimeToMins(a.time);
               const mB = parseTimeToMins(b.time);
               if (mB !== mA) return mB - mA;
               return (parseInt(b.timestamp, 10) || 0) - (parseInt(a.timestamp, 10) || 0);
           });
+
+          // Keep latest on top + up to 7 days back from the latest match (max 4 entries)
+          if (todayList.length > 1) {
+              const latestDateMs = getRecDateMs(todayList[0].date) || (parseInt(todayList[0].timestamp, 10) || 0);
+              const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+              todayList = todayList.filter((r, idx) => {
+                  if (idx === 0) return true;
+                  const rMs = getRecDateMs(r.date) || (parseInt(r.timestamp, 10) || 0);
+                  return (latestDateMs - rMs) <= SEVEN_DAYS_MS;
+              }).slice(0, 4);
+          }
       } else {
           todayList = getTodayRecords(); // Normal Search: Only today's records
       }
