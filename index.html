@@ -589,6 +589,15 @@
   <!-- Instant Global Search Results Box (Directly below Search Bar) -->
   <div id="searchResultsTimelineBox" onscroll="if(window.collapseOlderSearchRecordsOnScroll) window.collapseOlderSearchRecordsOnScroll(window._latestSearchRecId || '')" style="display: none; flex-direction: column; gap: 8px; background: #ffffff; border: 2px solid #2563eb; border-radius: 12px; padding: 10px; margin-bottom: 12px; max-height: 72vh; overflow-y: auto; box-shadow: 0 6px 16px rgba(30,64,175,0.18);"></div>
 
+  <!-- Voice-to-Fill Billing Bar -->
+  <div style="margin-bottom: 12px;">
+    <button type="button" id="voiceBillBtn" onclick="startVoiceBillEntry()" style="width: 100%; padding: 11px 14px; border-radius: 12px; border: 2px solid #2563eb; background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); color: #1e3a8a; font-size: 16px; font-weight: 900; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 3px 8px rgba(37,99,235,0.16);">
+      <span style="font-size: 20px;">🎙️</span>
+      <span>बोलकर बिल भरें (जैसे: "1 किलो तेल बिका 220 के रेट में")</span>
+    </button>
+    <div id="voiceBillFeedback" style="display: none; margin-top: 6px; padding: 8px 12px; border-radius: 8px; background: #14532d; color: #ffffff; font-size: 13.5px; font-weight: 800; text-align: center;"></div>
+  </div>
+
   <!-- आज का संक्षिप्त मीटर (Moved to Top) -->
   <div id="globalSummaryBox" style="background: #ffffff; border: 2px solid #bfdbfe; border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
     <div onclick="toggleSummaryBox(this)" style="font-size: 16px; font-weight: 800; color: #1e3a8a; background: #eff6ff; border: 1.5px solid #93c5fd; border-radius: 8px; padding: 7px 10px; display: flex; justify-content: space-between; align-items: center; gap: 6px; cursor: pointer; user-select: none;">
@@ -6621,6 +6630,18 @@ let activeVoiceRecognition = null;
     }
 
     window.onAndroidVoiceResult = function(transcript) {
+        if (window._voiceMode === 'bill') {
+            window._voiceMode = 'search';
+            const vb = document.getElementById('voiceBillBtn');
+            if (vb) {
+                vb.classList.remove('voice-listening');
+                vb.innerHTML = '<span style="font-size: 20px;">🎙️</span><span>बोलकर बिल भरें (जैसे: "1 किलो तेल बिका 220 के रेट में")</span>';
+            }
+            if (transcript && typeof parseAndFillVoiceBill === 'function') {
+                parseAndFillVoiceBill(transcript);
+            }
+            return;
+        }
         const btn = document.getElementById('voiceSearchBtn');
         const inp = document.getElementById('todaySearchInput');
         if (btn) {
@@ -12427,6 +12448,172 @@ renderExpenses();
         fallbackToSystemCamera();
       } finally {
         if (btn) btn.disabled = false;
+      }
+    }
+  </script>
+
+  <script>
+    // ====== Voice-to-Fill Billing (Hindi + Hinglish + Digits) ======
+    function hindiWordsToDigits(str) {
+      let s = ' ' + String(str || '').toLowerCase() + ' ';
+      const map = [
+        [/(?<=\s)सवा\s+दो(?=\s)/g, '2.25'], [/(?<=\s)ढाई(?=\s)/g, '2.5'], [/(?<=\s)डेढ़(?=\s)/g, '1.5'], [/(?<=\s)सवा(?=\s)/g, '1.25'],
+        [/(?<=\s)साढ़े\s+एक(?=\s)/g, '1.5'], [/(?<=\s)साढ़े\s+दो(?=\s)/g, '2.5'], [/(?<=\s)साढ़े\s+तीन(?=\s)/g, '3.5'],
+        [/(?<=\s)साढ़े\s+चार(?=\s)/g, '4.5'], [/(?<=\s)साढ़े\s+पांच(?=\s)/g, '5.5'], [/(?<=\s)साढ़े\s+दस(?=\s)/g, '10.5'],
+        [/(?<=\s)आधा(?=\s)/g, '0.5'], [/(?<=\s)पाव(?=\s)/g, '0.25'],
+        [/दो\s+सौ\s+तीस/g, '230'], [/दो\s+सौ\s+पच्चीस/g, '225'], [/दो\s+सौ\s+बीस/g, '220'],
+        [/दो\s+सौ\s+अठारह/g, '218'], [/दो\s+सौ\s+सत्रह/g, '217'], [/दो\s+सौ\s+पंद्रह/g, '215'],
+        [/दो\s+सौ\s+दस/g, '210'], [/दो\s+सौ\s+पांच/g, '205'], [/दो\s+सौ/g, '200'],
+        [/एक\s+सौ\s+पचास/g, '150'], [/एक\s+सौ/g, '100'], [/सौ/g, '100'],
+        [/पचास/g, '50'], [/चालीस/g, '40'], [/पैंतीस/g, '35'], [/चौंतीस/g, '34'], [/तीस/g, '30'],
+        [/पच्चीस/g, '25'], [/बीस/g, '20'], [/पंद्रह/g, '15'], [/दस/g, '10'],
+        [/नौ/g, '9'], [/आठ/g, '8'], [/सात/g, '7'], [/छह/g, '6'], [/पांच/g, '5'], [/पाँच/g, '5'],
+        [/चार/g, '4'], [/तीन/g, '3'], [/दो/g, '2'], [/एक/g, '1']
+      ];
+      for (const [re, rep] of map) s = s.replace(re, ' ' + rep + ' ');
+      return s.replace(/\s+/g, ' ').trim();
+    }
+
+    function openAccordionSectionByBodyId(bodyId) {
+      const body = document.getElementById(bodyId);
+      if (!body) return;
+      if (body.style.display === 'none' || getComputedStyle(body).display === 'none') {
+        const card = body.closest('.card') || body.parentElement;
+        const header = card ? card.querySelector('.card-header') : null;
+        if (typeof toggleAccordion === 'function' && header) {
+          toggleAccordion(bodyId, header);
+        } else {
+          body.style.display = 'block';
+        }
+      }
+      setTimeout(() => {
+        try { body.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+      }, 120);
+    }
+
+    function parseAndFillVoiceBill(rawTranscript) {
+      const orig = String(rawTranscript || '').replace(/[।,!?]+$/g, '').trim();
+      if (!orig) return null;
+      const norm = hindiWordsToDigits(orig);
+
+      // 1. Detect service type
+      const hasOil = /(तेल|oil|tel)/i.test(norm);
+      const hasMustard = /(सरसों|सरसो|sarson|पेराई|पेरना|perai|mustard)/i.test(norm);
+      const hasRice = /(चावल|धान|chawal|rice)/i.test(norm);
+      const hasWheat = /(गेहूं|गेहूँ|gehu|gehun|पिसाई|पीसना|pisai|wheat|दर्रा|मैदा)/i.test(norm);
+      const hasAtta = /(आटा|aata|atta|flour)/i.test(norm);
+      const isSale = /(बिका|बेचा|बिक्री|बेचना|सेल|sale|sold|लीटर|litre|liter)/i.test(norm);
+
+      let svc = 'jarda';
+      if (hasMustard && !isSale) svc = 'mustard';
+      else if (hasOil && (isSale || !hasMustard)) svc = 'oil';
+      else if (hasAtta && (isSale || !hasWheat)) svc = 'flour';
+      else if (hasRice) svc = 'rice';
+      else if (hasWheat) svc = 'jarda';
+      else if (hasOil) svc = 'oil';
+
+      // 2. Extract quantity (kg or litre) & rate
+      const qtyMatch = norm.match(/(\d+(?:\.\d+)?)\s*(?:किलो|केजी|kg|kilo|लीटर|ली\.?|litre|liter)/i);
+      const rateMatch = norm.match(/(?:रेट|दर|भाव|हिसाब|@|रुपये|रुपए|rs|₹)\s*(?:से|में|का|के)?\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:के\s*रेट|रुपये|रुपए|₹|rs)/i);
+      const allNums = (norm.match(/\d+(?:\.\d+)?/g) || []).map(Number);
+
+      let qty = qtyMatch ? parseFloat(qtyMatch[1]) : null;
+      let isLitre = qtyMatch ? /(लीटर|ली\.?|litre|liter)/i.test(qtyMatch[0]) : false;
+      let rate = rateMatch ? parseFloat(rateMatch[1] || rateMatch[2]) : null;
+
+      if (qty === null && allNums.length >= 1) qty = allNums[0];
+      if (rate === null && allNums.length >= 2) rate = allNums[1];
+
+      // 3. Extract optional customer name (e.g. "रमेश के नाम से ..." or "ग्राहक सुरेश ...")
+      let custName = '';
+      const nameBeforeKe = orig.match(/^([\u0900-\u097Fa-zA-Z\s]{2,25}?)\s+(?:के\s+नाम|का|की|को)\b/i);
+      const nameAfterGrahak = orig.match(/(?:ग्राहक|नाम)\s+([\u0900-\u097Fa-zA-Z\s]{2,22}?)(?=\s+\d|$)/i);
+      if (nameAfterGrahak) custName = nameAfterGrahak[1].trim();
+      else if (nameBeforeKe) {
+        const cand = nameBeforeKe[1].trim();
+        if (!/^(एक|दो|तीन|चार|पांच|दस|बीस|तेल|आटा|गेहूं|सरसों|चावल|\d)/i.test(cand)) custName = cand;
+      }
+
+      // 4. Populate matching form & run calculator
+      let summaryLabel = '';
+      const cfg = {
+        oil:     { body: 'oilBody',     nameId: 'oilCustName',     phoneId: 'oilCustPhone',     qtyId: isLitre ? 'oilLitre' : 'oilQty', rateId: 'oilRate',     calc: () => calcOil(isLitre ? 'litre' : 'qty'), lbl: 'तेल बिक्री' },
+        flour:   { body: 'flourBody',   nameId: 'flourCustName',   phoneId: 'flourCustPhone',   qtyId: 'flourKg',                         rateId: 'flourRate',   calc: () => calcFlour('kg'),                   lbl: 'आटा बिक्री' },
+        jarda:   { body: 'wheatBody',   nameId: 'jardaCustName',   phoneId: 'jardaCustPhone',   qtyId: 'wheatInput',                      rateId: 'pisaiRate',   calc: () => calcJarda(),                       lbl: 'गेहूं पिसाई' },
+        rice:    { body: 'riceBody',    nameId: 'riceCustName',    phoneId: 'riceCustPhone',    qtyId: 'riceInput',                       rateId: 'riceRate',    calc: () => calcRice(),                        lbl: 'चावल पिसाई' },
+        mustard: { body: 'mustardBody', nameId: 'mustardCustName', phoneId: 'mustardCustPhone', qtyId: 'mustardKg',                       rateId: 'mustardRate', calc: () => calcMustard(),                     lbl: 'सरसों पेराई' }
+      }[svc];
+
+      openAccordionSectionByBodyId(cfg.body);
+      if (custName) {
+        const nEl = document.getElementById(cfg.nameId);
+        const pEl = document.getElementById(cfg.phoneId);
+        if (nEl) {
+          nEl.value = custName;
+          if (pEl && typeof autoFillPhone === 'function') autoFillPhone(nEl, pEl);
+        }
+      }
+      if (qty !== null && !isNaN(qty)) {
+        const qEl = document.getElementById(cfg.qtyId);
+        if (qEl) qEl.value = String(qty);
+      }
+      if (rate !== null && !isNaN(rate)) {
+        const rEl = document.getElementById(cfg.rateId);
+        if (rEl) rEl.value = String(rate);
+      }
+      try { cfg.calc(); } catch (e) {}
+
+      summaryLabel = `✅ ${cfg.lbl}: ${qty !== null ? qty + (isLitre ? ' Ltr' : ' kg') : ''}${rate !== null ? ' × ₹' + rate : ''}${custName ? ' (' + custName + ')' : ''} — कृपया चेक करके सेव करें!`;
+      const fb = document.getElementById('voiceBillFeedback');
+      if (fb) {
+        fb.innerText = summaryLabel;
+        fb.style.display = 'block';
+        clearTimeout(window._vbFbTimer);
+        window._vbFbTimer = setTimeout(() => { fb.style.display = 'none'; }, 7000);
+      }
+      return { svc, qty, rate, isLitre, custName };
+    }
+
+    function startVoiceBillEntry() {
+      const vb = document.getElementById('voiceBillBtn');
+      window._voiceMode = 'bill';
+      if (window.AndroidBridge && typeof window.AndroidBridge.startVoiceSearch === 'function') {
+        try {
+          if (vb) {
+            vb.classList.add('voice-listening');
+            vb.innerHTML = '<span style="font-size: 20px;">🔴</span><span>बोलिए... सुन रहा हूँ (उदा: "1 किलो तेल बिका 220 के रेट में")</span>';
+          }
+          window.AndroidBridge.startVoiceSearch();
+          return;
+        } catch (e) {}
+      }
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        window._voiceMode = 'search';
+        alert('❌ आपके ब्राउज़र में वॉइस एंट्री उपलब्ध नहीं है।');
+        return;
+      }
+      try {
+        const rec = new SR();
+        rec.lang = 'hi-IN';
+        rec.interimResults = false;
+        rec.onstart = () => {
+          if (vb) {
+            vb.classList.add('voice-listening');
+            vb.innerHTML = '<span style="font-size: 20px;">🔴</span><span>बोलिए... सुन रहा हूँ 🎤</span>';
+          }
+        };
+        rec.onresult = (ev) => {
+          const txt = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
+          window.onAndroidVoiceResult(txt);
+        };
+        rec.onerror = () => { window.onAndroidVoiceResult(''); };
+        rec.onend = () => {
+          if (window._voiceMode === 'bill') window.onAndroidVoiceResult('');
+        };
+        rec.start();
+      } catch (e) {
+        window._voiceMode = 'search';
       }
     }
   </script>
