@@ -6,6 +6,7 @@
   <title>चक्की एवं तेल बिलिंग - स्मार्ट कैलकुलेटर</title>
   <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
   <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
   <style>
     :root {
       --primary: #1e40af;
@@ -2602,6 +2603,9 @@
           // Compress to base64 (JPEG 50% quality to save storage)
           const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
           tempPhotos[type] = dataUrl;
+          if (typeof autoReadScaleWeightFromCanvas === 'function') {
+            autoReadScaleWeightFromCanvas(canvas, type);
+          }
           
           let previewId = type === 'jarda' ? 'wheatPhotoPreview' : (type === 'rice' ? 'ricePhotoPreview' : 'mustardPhotoPreview');
           let previewEl = document.getElementById(previewId);
@@ -10710,11 +10714,14 @@ function closeModal() {
     function autoFillPhone(nameField, phoneField) {
       if (!nameField || !phoneField) return;
       const rawVal = nameField.value || '';
-      let match = findCustomerMatchEverywhere(rawVal);
-      if (!match && rawVal.trim().length >= 2) {
+      let match = null;
+      if (rawVal.trim().length >= 2) {
         const cMatches = getAndroidContactsMatches(rawVal.trim());
         const exact = cMatches.find(c => c.name && c.name.toLowerCase().trim() === rawVal.toLowerCase().trim());
         if (exact && exact.phone) match = exact;
+      }
+      if (!match) {
+        match = findCustomerMatchEverywhere(rawVal);
       }
       if (match) {
         if (!phoneField.dataset.manualEdited || !phoneField.value.trim()) {
@@ -12004,6 +12011,9 @@ renderExpenses();
 
       <div style="position: relative; flex: 1; margin: 10px 0; border-radius: 14px; overflow: hidden; border: 2px solid #fde047; background: #000; display: flex; align-items: center; justify-content: center;">
         <video id="smartScaleVideo" autoplay playsinline muted style="width: 100%; height: 100%; object-fit: cover;"></video>
+        <div style="position: absolute; bottom: 10%; left: 14%; right: 14%; height: 18%; border: 2.5px dashed #fde047; border-radius: 10px; pointer-events: none; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px; box-shadow: 0 0 0 2000px rgba(0,0,0,0.12);">
+          <span style="background: rgba(0,0,0,0.72); color: #fde047; font-size: 11.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px;">⚖️ तराजू का नंबर यहाँ रखें (ऑटो-वेट)</span>
+        </div>
         <div id="smartScaleCapturingBadge" style="display: none; position: absolute; inset: 0; background: rgba(0,0,0,0.55); color: #fde047; font-size: 19px; font-weight: 900; align-items: center; justify-content: center; text-align: center; padding: 20px;">
           ⚡ 8 फ्रेम कैप्चर हो रहे हैं...<br><span style="font-size:13px; color:#fff;">कृपया फोन 1 सेकंड स्थिर रखें</span>
         </div>
@@ -12093,6 +12103,109 @@ renderExpenses();
     // ====== Anti-Blink Digital Scale Multi-Frame Camera ======
     let _smartCamTarget = null;
     let _smartCamStream = null;
+
+    function showScaleWeightToast(msg, isSuccess) {
+      let toast = document.getElementById('scaleOcrToast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'scaleOcrToast';
+        toast.style.cssText = 'position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 10050; padding: 10px 16px; border-radius: 12px; font-size: 14px; font-weight: 800; box-shadow: 0 6px 20px rgba(0,0,0,0.35); max-width: 90vw; text-align: center; transition: opacity 0.3s;';
+        document.body.appendChild(toast);
+      }
+      toast.style.background = isSuccess ? '#15803d' : '#1e293b';
+      toast.style.color = '#ffffff';
+      toast.style.border = isSuccess ? '2px solid #86efac' : '1.5px solid #94a3b8';
+      toast.innerText = msg;
+      toast.style.display = 'block';
+      toast.style.opacity = '1';
+      clearTimeout(window._scaleToastTimer);
+      window._scaleToastTimer = setTimeout(() => {
+        toast.style.opacity = '0';
+        setTimeout(() => { toast.style.display = 'none'; }, 300);
+      }, 4200);
+    }
+
+    function applyAutoDetectedWeight(targetType, weightVal) {
+      const num = parseFloat(weightVal);
+      if (isNaN(num) || num < 0.2 || num > 300) return false;
+      const cleanVal = String(parseFloat(num.toFixed(2)));
+      if (targetType === 'jarda') {
+        const inp = document.getElementById('wheatInput');
+        if (inp) { inp.value = cleanVal; if (typeof calcJarda === 'function') calcJarda(); }
+      } else if (targetType === 'rice') {
+        const inp = document.getElementById('riceInput');
+        if (inp) { inp.value = cleanVal; if (typeof calcRice === 'function') calcRice(); }
+      } else if (targetType === 'mustard') {
+        const inp = document.getElementById('mustardKg');
+        if (inp) { inp.value = cleanVal; if (typeof calcMustard === 'function') calcMustard(); }
+      } else {
+        return false;
+      }
+      showScaleWeightToast(`⚖️ तराजू से वज़न पढ़ा गया: ${cleanVal} kg`, true);
+      return true;
+    }
+
+    function extractScaleLedCropCanvas(srcCanvas) {
+      const sw = srcCanvas.width, sh = srcCanvas.height;
+      // Crop lower-center region where weighing scale LED screen sits
+      const rx = Math.round(sw * 0.12);
+      const ry = Math.round(sh * 0.58);
+      const rw = Math.round(sw * 0.76);
+      const rh = Math.round(sh * 0.36);
+
+      const scaleFactor = 2.2;
+      const out = document.createElement('canvas');
+      out.width = Math.round(rw * scaleFactor);
+      out.height = Math.round(rh * scaleFactor);
+      const octx = out.getContext('2d');
+      octx.filter = 'blur(0.8px)';
+      octx.drawImage(srcCanvas, rx, ry, rw, rh, 0, 0, out.width, out.height);
+      octx.filter = 'none';
+
+      const imgData = octx.getImageData(0, 0, out.width, out.height);
+      const d = imgData.data;
+      // Isolate bright LED digits (green/red/amber/white bright segments) -> black text on pure white!
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i], g = d[i + 1], b = d[i + 2];
+        const maxC = Math.max(r, g, b);
+        const isGreenLed = g > 140 && g > r + 20;
+        const isRedLed = r > 155 && r > g + 30 && r > b + 30;
+        const isBrightDigit = maxC > 215 && (r + g + b) > 520;
+        if (isGreenLed || isRedLed || isBrightDigit) {
+          d[i] = 0; d[i + 1] = 0; d[i + 2] = 0;
+        } else {
+          d[i] = 255; d[i + 1] = 255; d[i + 2] = 255;
+        }
+        d[i + 3] = 255;
+      }
+      octx.putImageData(imgData, 0, 0);
+      return out;
+    }
+
+    async function autoReadScaleWeightFromCanvas(srcCanvas, targetType) {
+      if (!targetType || targetType === 'edit') return;
+      if (typeof Tesseract === 'undefined' || !Tesseract.recognize) return;
+      try {
+        showScaleWeightToast('🔍 तराजू से वज़न पढ़ा जा रहा है...', false);
+        const ledCanvas = extractScaleLedCropCanvas(srcCanvas);
+        const res = await Tesseract.recognize(ledCanvas, 'eng', {
+          tessedit_char_whitelist: '0123456789.'
+        });
+        const txt = (res && res.data && res.data.text) ? res.data.text : '';
+        const matches = txt.match(/\d{1,3}(?:\.\d{1,3})?/g) || [];
+        // Prefer decimal numbers (e.g. 28.4, 15.65) in valid range 0.2..300
+        let picked = matches.find(m => m.includes('.') && parseFloat(m) >= 0.2 && parseFloat(m) <= 300);
+        if (!picked) {
+          picked = matches.find(m => parseFloat(m) >= 1 && parseFloat(m) <= 300);
+        }
+        if (picked && applyAutoDetectedWeight(targetType, picked)) {
+          return;
+        }
+        showScaleWeightToast('📷 फोटो सेव हुई — कृपया वज़न मैन्युअल डालें', false);
+      } catch (e) {
+        console.warn('Scale OCR error:', e);
+      }
+    }
 
     function applyCapturedDataUrl(targetType, dataUrl) {
       if (targetType === 'edit') {
@@ -12185,6 +12298,7 @@ renderExpenses();
         const t = _smartCamTarget;
         closeSmartScaleCamera();
         applyCapturedDataUrl(t, dataUrl);
+        autoReadScaleWeightFromCanvas(canvas, t);
       } catch (e) {
         fallbackToSystemCamera();
       } finally {
