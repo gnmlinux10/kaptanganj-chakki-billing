@@ -6401,8 +6401,12 @@
           custDaySeq.set(dayKey, seq);
           const desiredLabel = seq > 1 ? `${chosenBase}-${seq}` : `${chosenBase}`;
 
-          const origBase = parseInt(String(r.boriLabel || r.tokenNo || '').split('-')[0], 10);
+          const origLabel = String(r.boriLabel || r.tokenNo || '').replace(/^[#]+/, '').trim();
+          const origBase = parseInt(origLabel.split('-')[0], 10);
           if (origBase !== chosenBase || String(r.boriLabel || '') !== desiredLabel) {
+            if (!r.oldBoriLabel && origLabel && origLabel !== desiredLabel) {
+              r.oldBoriLabel = origLabel;
+            }
             r.tokenNo = chosenBase;
             r.boriLabel = desiredLabel;
             ledgerModified = true;
@@ -6508,7 +6512,9 @@
           ? String(r.billNo).replace(/^[#]+/, '').trim().toLowerCase()
           : '';
 
+        const oldBori = String(r.oldBoriLabel || '').toLowerCase().replace(/^[#]+/, '').trim();
         if (isPureDigits) {
+          if (oldBori && (oldBori === cleanBoriQ || oldBori.startsWith(cleanBoriQ + '-'))) return true;
           if (displayedBori) {
             return displayedBori === cleanBoriQ || displayedBori.startsWith(cleanBoriQ + '-');
           }
@@ -6990,8 +6996,12 @@ let activeVoiceRecognition = null;
           <div style="background: ${cardBg}; border: ${cardBorder}; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; box-shadow: ${isUdhari ? '0 4px 6px -1px rgba(202,138,4,0.3)' : 'none'};">
             ${(function(){
               const phoneRowId = 'cardPhoneRow_' + String(rec.id || '').replace(/[^A-Za-z0-9_-]/g, '_');
+              const curBoriLbl = formatBoriNumberLabel(rec.date, rec.tokenNo, rec.customer, rec.phone, 0, rec.boriLabel || '');
+              const oldBoriTag = (rec.oldBoriLabel && String(rec.oldBoriLabel) !== String(curBoriLbl))
+                ? ` <span style="font-size: 12px; font-weight: 800; color: #fde047;">(पुरानी: #${escapeHtmlText(String(rec.oldBoriLabel))})</span>`
+                : '';
               const boriBadgeHtml = rec.tokenNo
-                ? `<span style="background: #1e40af; color: #ffffff; font-size: 17px; font-weight: 900; padding: 3px 8px; border-radius: 6px; flex-shrink: 0; white-space: nowrap; box-shadow: 0 1px 2px rgba(0,0,0,0.15);" title="बोरी क्रमांक">बोरी: #${formatBoriNumberLabel(rec.date, rec.tokenNo, rec.customer, rec.phone, 0, rec.boriLabel || '')}</span>`
+                ? `<span style="background: #1e40af; color: #ffffff; font-size: 17px; font-weight: 900; padding: 3px 8px; border-radius: 6px; flex-shrink: 0; white-space: nowrap; box-shadow: 0 1px 2px rgba(0,0,0,0.15);" title="बोरी क्रमांक">बोरी: #${curBoriLbl}${oldBoriTag}</span>`
                 : '';
               const titleHtml = !isNested
                 ? `<div onclick="event.stopPropagation(); window.toggleCardPhoneReveal('${phoneRowId}')" title="मोबाइल नंबर देखने/छिपाने के लिए नाम पर क्लिक करें" style="flex: 1; min-width: 110px; cursor: pointer; user-select: none;">${getDisplayName(rec.customer)}</div>`
@@ -7775,7 +7785,8 @@ let activeVoiceRecognition = null;
                       window._searchRecordsById[r.id] = r;
                       const isExp = window.expandedSearchRecIds.has(r.id);
                       const bCode = formatBoriNumberLabel(r.date, r.tokenNo, r.customer, r.phone, 0, r.boriLabel || '');
-                      const boriTxt = bCode ? ` | बोरी #${bCode}` : '';
+                      const oldBRef = (r.oldBoriLabel && String(r.oldBoriLabel) !== String(bCode)) ? ` (पुरानी: #${r.oldBoriLabel})` : '';
+                      const boriTxt = bCode ? ` | बोरी #${bCode}${oldBRef}` : '';
                       const amtRound = Math.round(r.amount || 0);
                       const amtLabel = amtRound < 0 ? `देना है ₹${formatINR(Math.abs(amtRound))}` : `₹${formatINR(amtRound)}`;
                       const statusTag = r.isPaid
@@ -7787,7 +7798,7 @@ let activeVoiceRecognition = null;
                           <div data-rec-id="${r.id}" onclick="window.toggleSearchTimelineItem(this.getAttribute('data-rec-id'))" style="padding: 9px 11px; cursor: pointer; background: ${idx === 0 ? '#eff6ff' : '#f8fafc'}; display: flex; justify-content: space-between; align-items: center; gap: 8px; touch-action: manipulation;">
                             <div style="flex: 1; min-width: 0;">
                               <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                                <span style="background: #0f172a; color: #fde047; font-size: 12px; font-weight: 900; padding: 1px 6px; border-radius: 999px;">${bCode ? '#' + escapeHtmlText(bCode) : (idx + 1)}</span>
+                                <span style="background: #0f172a; color: #fde047; font-size: 12px; font-weight: 900; padding: 1px 6px; border-radius: 999px;">${bCode ? '#' + escapeHtmlText(bCode) + (oldBRef ? ' <span style="color:#fff;font-weight:700;">' + escapeHtmlText(oldBRef) + '</span>' : '') : (idx + 1)}</span>
                                 <span style="font-size: 14px; font-weight: 800; color: #1e3a8a;">📅 ${escapeHtmlText(r.date || '')}</span>
                                 <span style="font-size: 12px; font-weight: 700; color: #475569;">${escapeHtmlText(r.time || '')}</span>
                                 ${idx === 0 ? '<span style="background:#1e40af; color:#ffffff; font-size:11px; font-weight:800; padding:1px 6px; border-radius:999px;">नया</span>' : ''}
