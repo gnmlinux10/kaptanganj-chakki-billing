@@ -4473,8 +4473,9 @@
             const num = parseInt(v, 10);
             if (!isNaN(num) && num >= maxId) maxId = num + 1;
           });
-          const mergedReg = { nextId: Math.min(999, maxId), map: mergedMap };
+          const mergedReg = { nextId: maxId, map: mergedMap };
           localStorage.setItem(STORAGE_KEY_CUST_UIDS, JSON.stringify(mergedReg));
+          if (typeof repairDuplicateCustomerBoriUids === 'function') repairDuplicateCustomerBoriUids();
           renderTodayCustomers();
         }
       });
@@ -5083,7 +5084,10 @@
       }
 
       const isBag = (type === 'jarda' || type === 'mustard' || type === 'rice');
-      let tokenNo = isBag ? getNextBoriInfo().tokenNo : null;
+      if (isBag && custName && custName !== 'नकद ग्राहक') {
+        getOrAssignCustomerUid(custName, custPhone, true);
+      }
+      let tokenNo = isBag ? getNextBoriInfo(custName, custPhone).tokenNo : null;
 
       // 🚨 NEW RULE: Always force new sales entries to Today's date, ignoring what is selected in the filter.
       // This prevents accidental entries into Yesterday if the user was just checking old records.
@@ -5235,10 +5239,13 @@
             }
           }
 
+          if (custName && custName !== 'नकद ग्राहक') {
+            getOrAssignCustomerUid(custName, custPhone, true);
+          }
           const boriInfoSingle = getNextBoriInfo(custName, custPhone);
           const singleRec = Object.assign({}, record, {
             id: 'B-' + (Date.now() + idx).toString(36).toUpperCase() + '-' + Math.floor(Math.random() * 90000 + 30000),
-            tokenNo: bToken,
+            tokenNo: boriInfoSingle.tokenNo || bToken,
             boriLabel: boriInfoSingle.label,
             timestamp: recordTimestamp + idx,
             qty: cleanBagQty,
@@ -6209,8 +6216,14 @@
       }
       const nOnly = String(name || '').replace(/\s*(जी|जी\.|Ji|ji|JI|ji\.)$/i, '').trim().toLowerCase().replace(/\s+/g, ' ');
       const pOnly = String(phone || '').replace(/[^0-9]/g, '').slice(-10);
+      const parseUidEntryKey = (k) => {
+        if (k.startsWith('name__')) return [k.slice(6), ''];
+        if (k.startsWith('phone__')) return ['', k.slice(7)];
+        const idx = k.indexOf('__');
+        return idx >= 0 ? [k.slice(0, idx), k.slice(idx + 2)] : [k, ''];
+      };
       for (const [k, idVal] of Object.entries(reg.map)) {
-        const [kName, kPhone] = k.split('__');
+        const [kName, kPhone] = parseUidEntryKey(k);
         if (pOnly.length >= 10 && kPhone === pOnly) {
           reg.map[ident] = idVal;
           if (persistIfNew) saveCustomerUidRegistry(reg);
@@ -6222,15 +6235,20 @@
           return String(idVal);
         }
       }
-      let assigned = parseInt(reg.nextId, 10) || 101;
-      if (assigned < 101) assigned = 101;
-      if (assigned > 999) assigned = 999;
-      const usedSet = new Set(Object.values(reg.map).map(String));
-      while (usedSet.has(String(assigned)) && assigned < 999) {
+      const usedSet = new Set(Object.values(reg.map).map(v => String(parseInt(v, 10))).filter(s => s !== 'NaN'));
+      try {
+        getLedger().forEach(r => {
+          const b = String(r.boriLabel || '').split('-')[0].trim();
+          if (/^[0-9]+$/.test(b) && parseInt(b, 10) >= 101) usedSet.add(String(parseInt(b, 10)));
+          if (r.tokenNo && parseInt(r.tokenNo, 10) >= 101) usedSet.add(String(parseInt(r.tokenNo, 10)));
+        });
+      } catch (e) {}
+      let assigned = Math.max(101, parseInt(reg.nextId, 10) || 101);
+      while (usedSet.has(String(assigned))) {
         assigned++;
       }
       reg.map[ident] = assigned;
-      reg.nextId = Math.min(999, assigned + 1);
+      reg.nextId = assigned + 1;
       if (persistIfNew) saveCustomerUidRegistry(reg);
       return String(assigned);
     }
@@ -6266,7 +6284,10 @@
           existingId = parseInt(reg.map[ident], 10);
         } else {
           for (const [k, idVal] of Object.entries(reg.map)) {
-            const [kName, kPhone] = k.split('__');
+            let kName = '', kPhone = '';
+            if (k.startsWith('name__')) { kName = k.slice(6); }
+            else if (k.startsWith('phone__')) { kPhone = k.slice(7); }
+            else { const pIdx = k.indexOf('__'); if (pIdx >= 0) { kName = k.slice(0, pIdx); kPhone = k.slice(pIdx + 2); } }
             if (phone10.length >= 10 && kPhone === phone10) {
               existingId = parseInt(idVal, 10);
               break;
@@ -6279,12 +6300,12 @@
         }
 
         if (!existingId || isNaN(existingId)) {
-          while (usedNums.has(cursor) && cursor < 999) {
+          while (usedNums.has(cursor)) {
             cursor++;
           }
           existingId = cursor;
           usedNums.add(existingId);
-          cursor = Math.min(999, existingId + 1);
+          cursor = existingId + 1;
           changed = true;
         }
 
@@ -6306,7 +6327,7 @@
         }
       });
 
-      while (usedNums.has(cursor) && cursor < 999) {
+      while (usedNums.has(cursor)) {
         cursor++;
       }
       if (reg.nextId !== cursor) {
@@ -6316,6 +6337,119 @@
 
       if (changed) {
         saveCustomerUidRegistry(reg);
+      }
+      repairDuplicateCustomerBoriUids();
+    }
+
+    function repairDuplicateCustomerBoriUids() {
+      if (window._repairingDupBoris) return;
+      window._repairingDupBoris = true;
+      try {
+        const records = getLedger();
+        if (!records || records.length === 0) return;
+        const reg = getCustomerUidRegistry();
+        if (!reg.map || typeof reg.map !== 'object') reg.map = {};
+
+        // Sort oldest-first so earlier customer ALWAYS keeps their original bori number
+        const sorted = records.slice().sort((a, b) => (parseInt(a.timestamp, 10) || 0) - (parseInt(b.timestamp, 10) || 0));
+        const usedBaseIds = new Set();
+        Object.values(reg.map).forEach(v => {
+          const n = parseInt(v, 10);
+          if (!isNaN(n) && n >= 101) usedBaseIds.add(n);
+        });
+
+        const baseOwner = new Map(); // baseNum -> custGroupKey
+        const custAssignedId = new Map(); // custGroupKey -> baseNum
+        let nextFree = Math.max(101, parseInt(reg.nextId, 10) || 101);
+        const allocFree = () => {
+          while (usedBaseIds.has(nextFree)) nextFree++;
+          usedBaseIds.add(nextFree);
+          return nextFree++;
+        };
+
+        const getCustGroup = (r) => {
+          const nm = String(r.customer || '').replace(/\s*(जी|जी\.|Ji|ji|JI|ji\.)$/i, '').trim().toLowerCase().replace(/\s+/g, ' ');
+          const ph = String(r.phone || '').replace(/[^0-9]/g, '').slice(-10);
+          if (ph.length >= 10) return 'p:' + ph;
+          if (nm && nm !== 'नकद ग्राहक') return 'n:' + nm;
+          return 'id:' + (r.id || Math.random());
+        };
+
+        let ledgerModified = false;
+        let regModified = false;
+        const custDaySeq = new Map(); // custGroup + '|' + date -> count
+
+        sorted.forEach(r => {
+          const isBagRec = r.type !== 'oil' && r.type !== 'flour' && (r.type === 'jarda' || r.type === 'mustard' || r.type === 'rice' || (!r.type && r.item && (r.item.includes('पिसाई') || r.item.includes('पेराई'))));
+          if (!isBagRec) return;
+          const cg = getCustGroup(r);
+          const rawBase = parseInt(String(r.boriLabel || r.tokenNo || '').split('-')[0], 10);
+
+          let chosenBase = custAssignedId.get(cg);
+          if (!chosenBase) {
+            if (!isNaN(rawBase) && rawBase >= 101 && (!baseOwner.has(rawBase) || baseOwner.get(rawBase) === cg)) {
+              chosenBase = rawBase;
+              usedBaseIds.add(chosenBase);
+            } else {
+              chosenBase = allocFree();
+            }
+            baseOwner.set(chosenBase, cg);
+            custAssignedId.set(cg, chosenBase);
+          }
+
+          const dayKey = cg + '|' + (r.date || '');
+          const seq = (custDaySeq.get(dayKey) || 0) + 1;
+          custDaySeq.set(dayKey, seq);
+          const desiredLabel = seq > 1 ? `${chosenBase}-${seq}` : `${chosenBase}`;
+
+          const origBase = parseInt(String(r.boriLabel || r.tokenNo || '').split('-')[0], 10);
+          if (origBase !== chosenBase || String(r.boriLabel || '') !== desiredLabel) {
+            r.tokenNo = chosenBase;
+            r.boriLabel = desiredLabel;
+            ledgerModified = true;
+          }
+
+          const rawName = String(r.customer || '').replace(/\s*(जी|जी\.|Ji|ji|JI|ji\.)$/i, '').trim();
+          const ph10 = String(r.phone || '').replace(/[^0-9]/g, '').slice(-10);
+          const ident = getCustomerIdentityKey(rawName, ph10);
+          if (ident && reg.map[ident] !== chosenBase) {
+            reg.map[ident] = chosenBase;
+            regModified = true;
+          }
+          if (rawName && rawName !== 'नकद ग्राहक') {
+            const nk = 'name__' + rawName.toLowerCase().replace(/\s+/g, ' ');
+            if (reg.map[nk] !== chosenBase) {
+              reg.map[nk] = chosenBase;
+              regModified = true;
+            }
+          }
+          if (ph10.length >= 10) {
+            const pk = 'phone__' + ph10;
+            if (reg.map[pk] !== chosenBase) {
+              reg.map[pk] = chosenBase;
+              regModified = true;
+            }
+          }
+        });
+
+        while (usedBaseIds.has(nextFree)) nextFree++;
+        if (reg.nextId !== nextFree) {
+          reg.nextId = nextFree;
+          regModified = true;
+        }
+        if (regModified) saveCustomerUidRegistry(reg);
+        if (ledgerModified) {
+          localStorage.setItem(STORAGE_KEY_LEDGER, JSON.stringify(records));
+          if (typeof db !== 'undefined' && db) {
+            const objMap = {};
+            records.forEach(rec => { if (rec && rec.id) objMap[rec.id] = rec; });
+            db.ref('ledger').set(objMap).catch(() => {});
+          }
+        }
+      } catch (e) {
+        console.error('repairDuplicateCustomerBoriUids error:', e);
+      } finally {
+        window._repairingDupBoris = false;
       }
     }
 
