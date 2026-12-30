@@ -6243,12 +6243,14 @@
           if (r.tokenNo && parseInt(r.tokenNo, 10) >= 101) usedSet.add(String(parseInt(r.tokenNo, 10)));
         });
       } catch (e) {}
-      let assigned = Math.max(101, parseInt(reg.nextId, 10) || 101);
+      let assigned = 101;
       while (usedSet.has(String(assigned))) {
         assigned++;
       }
       reg.map[ident] = assigned;
-      reg.nextId = assigned + 1;
+      let nextPtr = assigned + 1;
+      while (usedSet.has(String(nextPtr))) nextPtr++;
+      reg.nextId = nextPtr;
       if (persistIfNew) saveCustomerUidRegistry(reg);
       return String(assigned);
     }
@@ -6270,7 +6272,7 @@
       });
 
       const usedNums = new Set(Object.values(reg.map).map(v => parseInt(v, 10)).filter(n => !isNaN(n)));
-      let cursor = Math.max(101, parseInt(reg.nextId, 10) || 101);
+      let cursor = 101;
 
       sorted.forEach(r => {
         const rawName = String(r.customer || '').replace(/\s*(जी|जी\.|Ji|ji|JI|ji\.)$/i, '').trim();
@@ -6356,10 +6358,6 @@
         const baseOwner = new Map(); // baseNum -> custGroupKey
         const custAssignedId = new Map(); // custGroupKey -> baseNum
         let nextFree = 101;
-        sorted.forEach(r => {
-          const rawB = parseInt(String(r.boriLabel || r.tokenNo || '').split('-')[0], 10);
-          if (!isNaN(rawB) && rawB >= nextFree) nextFree = rawB + 1;
-        });
         const allocFree = () => {
           while (usedBaseIds.has(nextFree)) nextFree++;
           usedBaseIds.add(nextFree);
@@ -6374,24 +6372,36 @@
           return 'id:' + (r.id || Math.random());
         };
 
+        // Pass 1: Lock in valid existing <1000 bori numbers (or restore <1000 oldBoriLabel if current >=1000)
+        const bagEntries = [];
+        sorted.forEach(r => {
+          const isBagRec = r.type !== 'oil' && r.type !== 'flour' && (r.type === 'jarda' || r.type === 'mustard' || r.type === 'rice' || (!r.type && r.item && (r.item.includes('पिसाई') || r.item.includes('पेराई'))));
+          if (!isBagRec) return;
+          bagEntries.push(r);
+          const cg = getCustGroup(r);
+          if (custAssignedId.has(cg)) return;
+          const rawBase = parseInt(String(r.boriLabel || r.tokenNo || '').split('-')[0], 10);
+          const oldBase = parseInt(String(r.oldBoriLabel || '').split('-')[0], 10);
+          const candidate = (!isNaN(rawBase) && rawBase >= 101 && rawBase < 1000)
+            ? rawBase
+            : ((!isNaN(oldBase) && oldBase >= 101 && oldBase < 1000) ? oldBase : NaN);
+          if (!isNaN(candidate) && !baseOwner.has(candidate)) {
+            baseOwner.set(candidate, cg);
+            custAssignedId.set(cg, candidate);
+            usedBaseIds.add(candidate);
+          }
+        });
+
         let ledgerModified = false;
         let regModified = false;
         const custDaySeq = new Map(); // custGroup + '|' + date -> count
 
-        sorted.forEach(r => {
-          const isBagRec = r.type !== 'oil' && r.type !== 'flour' && (r.type === 'jarda' || r.type === 'mustard' || r.type === 'rice' || (!r.type && r.item && (r.item.includes('पिसाई') || r.item.includes('पेराई'))));
-          if (!isBagRec) return;
+        // Pass 2: Assign lowest free 3-digit numbers (101+) ONLY to colliding or >=1000 entries
+        bagEntries.forEach(r => {
           const cg = getCustGroup(r);
-          const rawBase = parseInt(String(r.boriLabel || r.tokenNo || '').split('-')[0], 10);
-
           let chosenBase = custAssignedId.get(cg);
           if (!chosenBase) {
-            if (!isNaN(rawBase) && rawBase >= 101 && (!baseOwner.has(rawBase) || baseOwner.get(rawBase) === cg)) {
-              chosenBase = rawBase;
-              usedBaseIds.add(chosenBase);
-            } else {
-              chosenBase = allocFree();
-            }
+            chosenBase = allocFree();
             baseOwner.set(chosenBase, cg);
             custAssignedId.set(cg, chosenBase);
           }
@@ -6404,8 +6414,11 @@
           const origLabel = String(r.boriLabel || r.tokenNo || '').replace(/^[#]+/, '').trim();
           const origBase = parseInt(origLabel.split('-')[0], 10);
           if (origBase !== chosenBase || String(r.boriLabel || '') !== desiredLabel) {
-            if (!r.oldBoriLabel && origLabel && origLabel !== desiredLabel) {
+            if (!r.oldBoriLabel && origLabel && origLabel !== desiredLabel && (isNaN(origBase) || origBase < 1000)) {
               r.oldBoriLabel = origLabel;
+            }
+            if (r.oldBoriLabel && String(r.oldBoriLabel) === desiredLabel) {
+              delete r.oldBoriLabel;
             }
             r.tokenNo = chosenBase;
             r.boriLabel = desiredLabel;
