@@ -6353,14 +6353,13 @@
         // Sort oldest-first so earlier customer ALWAYS keeps their original bori number
         const sorted = records.slice().sort((a, b) => (parseInt(a.timestamp, 10) || 0) - (parseInt(b.timestamp, 10) || 0));
         const usedBaseIds = new Set();
-        Object.values(reg.map).forEach(v => {
-          const n = parseInt(v, 10);
-          if (!isNaN(n) && n >= 101) usedBaseIds.add(n);
-        });
-
         const baseOwner = new Map(); // baseNum -> custGroupKey
         const custAssignedId = new Map(); // custGroupKey -> baseNum
-        let nextFree = Math.max(101, parseInt(reg.nextId, 10) || 101);
+        let nextFree = 101;
+        sorted.forEach(r => {
+          const rawB = parseInt(String(r.boriLabel || r.tokenNo || '').split('-')[0], 10);
+          if (!isNaN(rawB) && rawB >= nextFree) nextFree = rawB + 1;
+        });
         const allocFree = () => {
           while (usedBaseIds.has(nextFree)) nextFree++;
           usedBaseIds.add(nextFree);
@@ -6439,7 +6438,8 @@
         }
         if (regModified) saveCustomerUidRegistry(reg);
         if (ledgerModified) {
-          localStorage.setItem(STORAGE_KEY_LEDGER, JSON.stringify(records));
+          localStorage.setItem(STORAGE_KEY_RECORDS, JSON.stringify(records));
+          window._ledgerMemCache = null; window._ledgerMemCacheRaw = null;
           if (typeof db !== 'undefined' && db) {
             const objMap = {};
             records.forEach(rec => { if (rec && rec.id) objMap[rec.id] = rec; });
@@ -6509,16 +6509,23 @@
           : '';
 
         if (isPureDigits) {
-          if (displayedBori && (displayedBori === cleanBoriQ || displayedBori.startsWith(cleanBoriQ + '-'))) return true;
-          if (bLabel && (bLabel === cleanBoriQ || bLabel.startsWith(cleanBoriQ + '-'))) return true;
-          if (cUid && cUid === cleanBoriQ) return true;
+          if (displayedBori) {
+            return displayedBori === cleanBoriQ || displayedBori.startsWith(cleanBoriQ + '-');
+          }
+          if (bLabel) {
+            return bLabel === cleanBoriQ || bLabel.startsWith(cleanBoriQ + '-');
+          }
           if (tokStr && tokStr === cleanBoriQ) return true;
+          if (cUid && cUid === cleanBoriQ) return true;
           if (billStr && billStr === cleanBoriQ) return true;
           return false;
         }
 
-        if (displayedBori && (displayedBori === cleanQ || displayedBori.startsWith(cleanQ + '-'))) return true;
-        if (bLabel && (bLabel === cleanQ || bLabel.startsWith(cleanQ + '-'))) return true;
+        if (displayedBori) {
+          if (displayedBori === cleanQ || displayedBori.startsWith(cleanQ + '-')) return true;
+        } else if (bLabel && (bLabel === cleanQ || bLabel.startsWith(cleanQ + '-'))) {
+          return true;
+        }
         if (tokStr) {
           const parts = r.date ? String(r.date).split('/') : [];
           const dayPart = parts[0] ? String(parseInt(parts[0], 10) || parts[0]).padStart(2, '0') : '';
