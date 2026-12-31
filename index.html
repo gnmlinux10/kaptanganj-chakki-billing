@@ -2859,6 +2859,45 @@
     const STORAGE_KEY_RECORDS = 'chakki_sales_ledger_v2';
     const STORAGE_KEY_SETTINGS = 'chakki_settings_v2';
 
+    // 🛡️ Auto-protect localStorage from QuotaExceededError (5MB limit with HD photos)
+    (function() {
+      const origSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        try {
+          return origSetItem.call(this, key, value);
+        } catch (e) {
+          const isQuota = (e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014 || String(e).toLowerCase().includes('quota')));
+          if (key === STORAGE_KEY_RECORDS && isQuota) {
+            try {
+              const arr = JSON.parse(value);
+              if (Array.isArray(arr)) {
+                const limits = [15, 5, 2, 1, 0];
+                for (let li = 0; li < limits.length; li++) {
+                  const keepCount = limits[li];
+                  let kept = 0;
+                  const trimmed = arr.map((r) => {
+                    if (r && r.photo) {
+                      if (kept < keepCount) { kept++; return r; }
+                      const copy = Object.assign({}, r);
+                      delete copy.photo;
+                      copy.photoStrippedLocal = true;
+                      return copy;
+                    }
+                    return r;
+                  });
+                  try {
+                    origSetItem.call(this, key, JSON.stringify(trimmed));
+                    return;
+                  } catch (e2) {}
+                }
+              }
+            } catch (parseErr) {}
+          }
+          throw e;
+        }
+      };
+    })();
+
     let settings = {
       shopName: 'कप्तानगंज आटा और तेल मिल',
       shopPhone: '',
@@ -4920,6 +4959,7 @@
     }
 
         async function processSale(type, shouldPrint) {
+      try {
       let custName = '';
       let custPhone = '';
       let isPaid = true;
@@ -5290,6 +5330,10 @@
       else if (type === 'mustard') resetMustard();
       else if (type === 'jarda') resetJarda();
       else if (type === 'rice') resetRice();
+      } catch (err) {
+        console.error('processSale error:', err);
+        alert('❌ सेव करने में समस्या आई: ' + (err && err.message ? err.message : err));
+      }
     }
 
     function openReceiptModal(rec) {
