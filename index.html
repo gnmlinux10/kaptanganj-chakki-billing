@@ -600,8 +600,7 @@
     </div>
     <div id="summaryDetailsBody" style="display: none; margin-top: 8px;">
     <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; font-size: 15px;">
-      <div>🌾 <strong>गेहूं पिसाई:</strong> <span id="quickTodayWheat">0.0 kg</span> <span id="quickTodayWheatProfit" style="color:#047857; font-weight:800;">(₹0)</span></div>
-      <div>🍚 <strong>चावल पिसाई:</strong> <span id="quickTodayRice">0.0 kg</span> <span id="quickTodayRiceProfit" style="color:#047857; font-weight:800;">(₹0)</span></div>
+      <div style="grid-column: span 2;">🌾 <strong>गेहूं/चावल पिसाई:</strong> <span id="quickTodayWheatRice">0.0 kg</span> <span id="quickTodayWheatRiceProfit" style="color:#047857; font-weight:800;">(₹0)</span></div>
       <div>🍞 <strong>आटा विक्री:</strong> <span id="quickTodayFlour">0.0 kg</span> <span id="quickTodayFlourProfit" style="color:#047857; font-weight:800;">(₹0)</span></div>
       <div>⚙️ <strong>सरसों पैराई:</strong> <span id="quickTodayMustard">0.0 kg</span> <span id="quickTodayMustardProfit" style="color:#047857; font-weight:800;">(₹0)</span></div>
       <div style="grid-column: span 2;">🛢️ <strong>तेल विक्री:</strong> <span id="quickTodayOil">0.0 kg</span> <span id="quickTodayOilProfit" style="color:#047857; font-weight:800;">(₹0)</span></div>
@@ -6076,13 +6075,13 @@
       // document.getElementById('todayCustBadge').innerText = ...
             const sumCountEl = document.getElementById('summaryCustCount');
       if (sumCountEl) sumCountEl.innerText = todayList.length;
-      document.getElementById('quickTodayWheat').innerText = formatWeight(totalW);
-      let qRiceEl = document.getElementById('quickTodayRice'); if (qRiceEl) qRiceEl.innerText = formatWeight(totalRi);
+      const wrEl = document.getElementById('quickTodayWheatRice'); if (wrEl) wrEl.innerText = formatWeight(totalW + totalRi);
+
       document.getElementById('quickTodayFlour').innerText = formatWeight(totalF);
       document.getElementById('quickTodayOil').innerText = formatWeight(totalO);
       document.getElementById('quickTodayMustard').innerText = formatWeight(totalM);
-      const pwEl = document.getElementById('quickTodayWheatProfit'); if (pwEl) pwEl.innerText = `(₹${formatINR(Math.round(profitW))})`;
-      const prEl = document.getElementById('quickTodayRiceProfit'); if (prEl) prEl.innerText = `(₹${formatINR(Math.round(profitRi))})`;
+      const wrpEl = document.getElementById('quickTodayWheatRiceProfit'); if (wrpEl) wrpEl.innerText = `(₹${formatINR(Math.round(profitW + profitRi))})`;
+
       const pfEl = document.getElementById('quickTodayFlourProfit'); if (pfEl) pfEl.innerText = `(₹${formatINR(Math.round(profitF))})`;
       const pmEl = document.getElementById('quickTodayMustardProfit'); if (pmEl) pmEl.innerText = `(₹${formatINR(Math.round(profitM))})`;
       const poEl = document.getElementById('quickTodayOilProfit'); if (poEl) poEl.innerText = `(₹${formatINR(Math.round(profitO))})`;
@@ -7779,20 +7778,7 @@ let activeVoiceRecognition = null;
                   });
 
                   const totalPisaiKg = sumWheatPisaiKg + sumRicePisaiKg + sumMustardPiraiKg;
-                  let tHtml = `
-                    <div style="flex-shrink: 0; background: #eff6ff; border: 2px solid #2563eb; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 2px 5px rgba(37,99,235,0.12);">
-                      <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;">
-                        <span style="font-size: 14px; font-weight: 800; color: #1e3a8a;">📊 सर्च सारांश (${sortedAll.length} ट्रांजैक्शन)</span>
-                        <span style="background: ${sumPendingDue > 0 ? '#fee2e2' : '#dcfce7'}; color: ${sumPendingDue > 0 ? '#b91c1c' : '#15803d'}; border: 1px solid ${sumPendingDue > 0 ? '#fca5a5' : '#86efac'}; padding: 2px 9px; border-radius: 999px; font-size: 14px; font-weight: 900;">🔴 बकाया: ₹${formatINR(Math.round(sumPendingDue))}</span>
-                      </div>
-                      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 13px; font-weight: 700; color: #0f172a; background: #ffffff; padding: 7px 9px; border-radius: 7px; border: 1px solid #bfdbfe;">
-                        <div>🌾 कुल पिसाई/पेराई: <strong style="color:#1e40af;">${formatWeight(totalPisaiKg, 2)}</strong></div>
-                        <div>💰 कुल बिल: <strong style="color:#15803d;">₹${formatINR(Math.round(sumTotalBill))}</strong></div>
-                        <div>🌾 गेहूं पिसाई: <strong>${formatWeight(sumWheatPisaiKg, 2)}</strong></div>
-                        <div>⚙️ सरसों पेराई: <strong>${formatWeight(sumMustardPiraiKg, 2)}</strong></div>
-                      </div>
-                    </div>
-                  `;
+                  let tHtml = '';
                   sortedAll.forEach((r, idx) => {
                       window._searchRecordsById = window._searchRecordsById || {};
                       window._searchRecordsById[r.id] = r;
