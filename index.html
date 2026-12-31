@@ -6,7 +6,6 @@
   <title>चक्की एवं तेल बिलिंग - स्मार्ट कैलकुलेटर</title>
   <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
   <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
   <style>
     :root {
       --primary: #1e40af;
@@ -2602,9 +2601,6 @@
           // Compress to base64 (JPEG 50% quality to save storage)
           const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
           tempPhotos[type] = dataUrl;
-          if (typeof autoReadScaleWeightFromCanvas === 'function') {
-            autoReadScaleWeightFromCanvas(canvas, type);
-          }
           
           let previewId = type === 'jarda' ? 'wheatPhotoPreview' : (type === 'rice' ? 'ricePhotoPreview' : 'mustardPhotoPreview');
           let previewEl = document.getElementById(previewId);
@@ -11993,9 +11989,6 @@ renderExpenses();
 
       <div style="position: relative; flex: 1; margin: 10px 0; border-radius: 14px; overflow: hidden; border: 2px solid #fde047; background: #000; display: flex; align-items: center; justify-content: center;">
         <video id="smartScaleVideo" autoplay playsinline muted style="width: 100%; height: 100%; object-fit: cover;"></video>
-        <div style="position: absolute; bottom: 10%; left: 14%; right: 14%; height: 18%; border: 2.5px dashed #fde047; border-radius: 10px; pointer-events: none; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px; box-shadow: 0 0 0 2000px rgba(0,0,0,0.12);">
-          <span style="background: rgba(0,0,0,0.72); color: #fde047; font-size: 11.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px;">⚖️ तराजू का नंबर यहाँ रखें (ऑटो-वेट)</span>
-        </div>
         <div id="smartScaleCapturingBadge" style="display: none; position: absolute; inset: 0; background: rgba(0,0,0,0.55); color: #fde047; font-size: 19px; font-weight: 900; align-items: center; justify-content: center; text-align: center; padding: 20px;">
           ⚡ 8 फ्रेम कैप्चर हो रहे हैं...<br><span style="font-size:13px; color:#fff;">कृपया फोन 1 सेकंड स्थिर रखें</span>
         </div>
@@ -12086,233 +12079,6 @@ renderExpenses();
     let _smartCamTarget = null;
     let _smartCamStream = null;
 
-    function showScaleWeightToast(msg, isSuccess, ledCropUrl = '') {
-      let toast = document.getElementById('scaleOcrToast');
-      if (!toast) {
-        toast = document.createElement('div');
-        toast.id = 'scaleOcrToast';
-        toast.style.cssText = 'position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 10050; padding: 10px 14px; border-radius: 14px; font-size: 14px; font-weight: 800; box-shadow: 0 8px 24px rgba(0,0,0,0.42); max-width: 92vw; text-align: center; transition: opacity 0.3s; display: flex; align-items: center; gap: 10px;';
-        document.body.appendChild(toast);
-      }
-      toast.style.background = isSuccess ? '#14532d' : '#1e293b';
-      toast.style.color = '#ffffff';
-      toast.style.border = isSuccess ? '2px solid #4ade80' : '1.5px solid #94a3b8';
-      const imgHtml = ledCropUrl ? `<img src="${ledCropUrl}" style="height: 36px; border-radius: 6px; border: 1.5px solid #fde047; background: #000;">` : '';
-      toast.innerHTML = `${imgHtml}<span>${msg}</span>`;
-      toast.style.display = 'flex';
-      toast.style.opacity = '1';
-      clearTimeout(window._scaleToastTimer);
-      window._scaleToastTimer = setTimeout(() => {
-        toast.style.opacity = '0';
-        setTimeout(() => { toast.style.display = 'none'; }, 350);
-      }, 5200);
-    }
-
-    function applyAutoDetectedWeight(targetType, weightVal, ledCropUrl = '') {
-      const num = parseFloat(weightVal);
-      if (isNaN(num) || num < 0.2 || num > 300) return false;
-      const cleanVal = String(parseFloat(num.toFixed(2)));
-      if (targetType === 'jarda') {
-        const inp = document.getElementById('wheatInput');
-        if (inp) { inp.value = cleanVal; if (typeof calcJarda === 'function') calcJarda(); }
-      } else if (targetType === 'rice') {
-        const inp = document.getElementById('riceInput');
-        if (inp) { inp.value = cleanVal; if (typeof calcRice === 'function') calcRice(); }
-      } else if (targetType === 'mustard') {
-        const inp = document.getElementById('mustardKg');
-        if (inp) { inp.value = cleanVal; if (typeof calcMustard === 'function') calcMustard(); }
-      } else {
-        return false;
-      }
-      showScaleWeightToast(`⚖️ स्केल से वज़न: ${cleanVal} kg (कृपया नंबर मिलाएं)`, true, ledCropUrl);
-      return true;
-    }
-
-    function recognize7SegLedFromCanvas(srcCanvas) {
-      try {
-        const SEG_MAP = {
-          '0': [1,1,1,1,1,1,0], '1': [0,1,1,0,0,0,0], '2': [1,1,0,1,1,0,1],
-          '3': [1,1,1,1,0,0,1], '4': [0,1,1,0,0,1,1], '5': [1,0,1,1,0,1,1],
-          '6': [1,0,1,1,1,1,1], '7': [1,1,1,0,0,0,0], '8': [1,1,1,1,1,1,1],
-          '9': [1,1,1,1,0,1,1]
-        };
-        const sw = srcCanvas.width, sh = srcCanvas.height;
-        const rx = Math.round(sw * 0.12), ry = Math.round(sh * 0.58);
-        const rw = Math.round(sw * 0.76), rh = Math.round(sh * 0.36);
-        const c = document.createElement('canvas');
-        c.width = rw; c.height = rh;
-        const ctx = c.getContext('2d');
-        ctx.drawImage(srcCanvas, rx, ry, rw, rh, 0, 0, rw, rh);
-        const data = ctx.getImageData(0, 0, rw, rh).data;
-
-        const mask = new Uint8Array(rw * rh);
-        for (let y = 0; y < rh; y++) {
-          for (let x = 0; x < rw; x++) {
-            const i = (y * rw + x) * 4;
-            const r = data[i], g = data[i + 1], b = data[i + 2];
-            const isGreen = g > 140 && g > r + 35 && g > b + 30;
-            const isRed = r > 160 && g < r * 0.45 && b < r * 0.45;
-            if (isGreen || isRed) mask[y * rw + x] = 1;
-          }
-        }
-
-        const rowCounts = new Int32Array(rh);
-        for (let y = 0; y < rh; y++) {
-          let cnt = 0;
-          for (let x = 0; x < rw; x++) cnt += mask[y * rw + x];
-          rowCounts[y] = cnt;
-        }
-        let topY = -1, botY = -1;
-        for (let y = 0; y < rh; y++) if (rowCounts[y] >= 4) { topY = y; break; }
-        for (let y = rh - 1; y >= 0; y--) if (rowCounts[y] >= 4) { botY = y; break; }
-        if (topY < 0 || botY - topY < 16) return { text: '', cropUrl: '' };
-
-        const colHas = new Uint8Array(rw);
-        for (let x = 0; x < rw; x++) {
-          for (let y = topY; y <= botY; y++) {
-            if (mask[y * rw + x]) { colHas[x] = 1; break; }
-          }
-        }
-        for (let x = 2; x < rw - 2; x++) {
-          if (!colHas[x] && colHas[x - 1] && (colHas[x + 1] || colHas[x + 2])) colHas[x] = 1;
-        }
-
-        const boxes = [];
-        let inBox = false, sx = 0;
-        for (let x = 0; x < rw; x++) {
-          if (colHas[x] && !inBox) { inBox = true; sx = x; }
-          else if (!colHas[x] && inBox) {
-            inBox = false;
-            if (x - sx >= 4) boxes.push([sx, x - 1]);
-          }
-        }
-        if (inBox && rw - sx >= 4) boxes.push([sx, rw - 1]);
-        if (boxes.length === 0) return { text: '', cropUrl: '' };
-
-        const bandH = botY - topY + 1;
-        const sampleRegion = (x0, x1, y0, y1) => {
-          let on = 0, tot = 0;
-          for (let y = Math.max(0, Math.floor(y0)); y <= Math.min(rh - 1, Math.ceil(y1)); y++) {
-            for (let x = Math.max(0, Math.floor(x0)); x <= Math.min(rw - 1, Math.ceil(x1)); x++) {
-              tot++;
-              on += mask[y * rw + x];
-            }
-          }
-          return tot > 0 ? on / tot : 0;
-        };
-
-        let result = '';
-        for (const [bx0, bx1] of boxes) {
-          let by0 = botY, by1 = topY;
-          for (let y = topY; y <= botY; y++) {
-            for (let x = bx0; x <= bx1; x++) {
-              if (mask[y * rw + x]) { if (y < by0) by0 = y; if (y > by1) by1 = y; }
-            }
-          }
-          const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
-          if (bh < bandH * 0.35 && bw < bandH * 0.35 && by0 > topY + bandH * 0.55) {
-            result += '.';
-            continue;
-          }
-          if (bh < bandH * 0.45) continue;
-          if (bw < bh * 0.36) { result += '1'; continue; }
-          const segs = [
-            sampleRegion(bx0 + bw*0.28, bx0 + bw*0.72, by0,          by0 + bh*0.18) > 0.30 ? 1 : 0,
-            sampleRegion(bx0 + bw*0.72, bx1,           by0 + bh*0.12, by0 + bh*0.44) > 0.30 ? 1 : 0,
-            sampleRegion(bx0 + bw*0.72, bx1,           by0 + bh*0.56, by0 + bh*0.88) > 0.30 ? 1 : 0,
-            sampleRegion(bx0 + bw*0.28, bx0 + bw*0.72, by1 - bh*0.18, by1)           > 0.30 ? 1 : 0,
-            sampleRegion(bx0,           bx0 + bw*0.28, by0 + bh*0.56, by0 + bh*0.88) > 0.30 ? 1 : 0,
-            sampleRegion(bx0,           bx0 + bw*0.28, by0 + bh*0.12, by0 + bh*0.44) > 0.30 ? 1 : 0,
-            sampleRegion(bx0 + bw*0.28, bx0 + bw*0.72, by0 + bh*0.42, by0 + bh*0.58) > 0.30 ? 1 : 0
-          ];
-          let bestCh = '', bestDist = 99;
-          for (const [ch, pat] of Object.entries(SEG_MAP)) {
-            let dist = 0;
-            for (let k = 0; k < 7; k++) if (segs[k] !== pat[k]) dist++;
-            if (dist < bestDist) { bestDist = dist; bestCh = ch; }
-          }
-          if (bestDist <= 1) result += bestCh;
-        }
-
-        // Create clean zoomed LED preview thumbnail for instant visual confirmation
-        const minX = Math.max(0, boxes[0][0] - 12);
-        const maxX = Math.min(rw, boxes[boxes.length - 1][1] + 12);
-        const minY = Math.max(0, topY - 10);
-        const maxY = Math.min(rh, botY + 10);
-        const prevC = document.createElement('canvas');
-        prevC.width = Math.max(80, maxX - minX);
-        prevC.height = Math.max(36, maxY - minY);
-        prevC.getContext('2d').drawImage(c, minX, minY, prevC.width, prevC.height, 0, 0, prevC.width, prevC.height);
-        return { text: result, cropUrl: prevC.toDataURL('image/jpeg', 0.8) };
-      } catch (e) {
-        return { text: '', cropUrl: '' };
-      }
-    }
-
-    function extractScaleLedCropCanvas(srcCanvas) {
-      const sw = srcCanvas.width, sh = srcCanvas.height;
-      const rx = Math.round(sw * 0.12), ry = Math.round(sh * 0.58);
-      const rw = Math.round(sw * 0.76), rh = Math.round(sh * 0.36);
-      const scaleFactor = 2.0;
-      const out = document.createElement('canvas');
-      out.width = Math.round(rw * scaleFactor);
-      out.height = Math.round(rh * scaleFactor);
-      const octx = out.getContext('2d');
-      octx.filter = 'blur(0.8px)';
-      octx.drawImage(srcCanvas, rx, ry, rw, rh, 0, 0, out.width, out.height);
-      octx.filter = 'none';
-      const imgData = octx.getImageData(0, 0, out.width, out.height);
-      const d = imgData.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const r = d[i], g = d[i + 1], b = d[i + 2];
-        const isGreenLed = g > 140 && g > r + 35 && g > b + 30;
-        const isRedLed = r > 160 && g < r * 0.45 && b < r * 0.45;
-        if (isGreenLed || isRedLed) {
-          d[i] = 0; d[i + 1] = 0; d[i + 2] = 0;
-        } else {
-          d[i] = 255; d[i + 1] = 255; d[i + 2] = 255;
-        }
-        d[i + 3] = 255;
-      }
-      octx.putImageData(imgData, 0, 0);
-      return out;
-    }
-
-    async function autoReadScaleWeightFromCanvas(srcCanvas, targetType) {
-      if (!targetType || targetType === 'edit') return;
-      try {
-        // Pass 1: Instant built-in 7-segment LED recognizer (0ms, works offline!)
-        const segRes = recognize7SegLedFromCanvas(srcCanvas);
-        const segMatches = (segRes.text || '').match(/\d{1,3}(?:\.\d{1,3})?/g) || [];
-        const segDec = segMatches.find(m => m.includes('.') && parseFloat(m) >= 0.2 && parseFloat(m) <= 300);
-        if (segDec && applyAutoDetectedWeight(targetType, segDec, segRes.cropUrl)) {
-          return;
-        }
-
-        // Pass 2: Tesseract OCR fallback for non-LED / LCD displays
-        if (typeof Tesseract !== 'undefined' && Tesseract.recognize) {
-          showScaleWeightToast('🔍 तराजू से वज़न पढ़ा जा रहा है...', false, segRes.cropUrl);
-          const ledCanvas = extractScaleLedCropCanvas(srcCanvas);
-          const res = await Tesseract.recognize(ledCanvas, 'eng', {
-            tessedit_char_whitelist: '0123456789.'
-          });
-          const txt = (res && res.data && res.data.text) ? res.data.text : '';
-          const conf = (res && res.data && res.data.confidence) ? res.data.confidence : 0;
-          const matches = txt.match(/\d{1,3}(?:\.\d{1,3})?/g) || [];
-          let picked = matches.find(m => m.includes('.') && parseFloat(m) >= 0.2 && parseFloat(m) <= 300);
-          if (!picked && conf >= 75) {
-            picked = matches.find(m => parseFloat(m) >= 1 && parseFloat(m) <= 300);
-          }
-          if (picked && applyAutoDetectedWeight(targetType, picked, segRes.cropUrl)) {
-            return;
-          }
-        }
-        showScaleWeightToast('📷 फोटो सेव हुई — कृपया वज़न मैन्युअल डालें', false, segRes.cropUrl);
-      } catch (e) {
-        console.warn('Scale OCR error:', e);
-      }
-    }
-
     function applyCapturedDataUrl(targetType, dataUrl) {
       if (targetType === 'edit') {
         window._editTempPhoto = dataUrl;
@@ -12394,8 +12160,8 @@ renderExpenses();
         ctx.globalCompositeOperation = 'source-over';
         ctx.drawImage(video, 0, 0, w, h);
         ctx.globalCompositeOperation = 'lighten';
-        for (let i = 0; i < 7; i++) {
-          await new Promise(r => setTimeout(r, 48));
+        for (let i = 0; i < 5; i++) {
+          await new Promise(r => setTimeout(r, 32));
           ctx.drawImage(video, 0, 0, w, h);
         }
         ctx.globalCompositeOperation = 'source-over';
@@ -12404,7 +12170,6 @@ renderExpenses();
         const t = _smartCamTarget;
         closeSmartScaleCamera();
         applyCapturedDataUrl(t, dataUrl);
-        autoReadScaleWeightFromCanvas(canvas, t);
       } catch (e) {
         fallbackToSystemCamera();
       } finally {
