@@ -6631,7 +6631,7 @@ let activeVoiceRecognition = null;
 
     function isVoiceBillIntent(text) {
         const t = String(text || '').toLowerCase();
-        return /(किलो|kg|kilo|लीटर|litre|liter|तेल|आटा|गेहूं|गेहूँ|चावल|सरसों|सरसो|पिसाई|पेराई|बिका|बीघा|भीगा|बेचा|बिक्री|रेट|रुपये|रुपए)/i.test(t)
+        return /(किलो|kg|kilo|लीटर|litre|liter|तेल|आटा|आटे|आता|अटा|अट्टा|गेहूं|गेहूँ|चावल|सरसों|सरसो|पिसाई|पेराई|बिका|बिक|बीघा|भीगा|बेचा|बेच|बिक्री|दिया|लिया|रेट|रुपये|रुपए)/i.test(t)
             && /(\d|एक|दो|तीन|चार|पांच|पाँच|डेढ़|ढाई|दस|बीस|सौ)/.test(t);
     }
 
@@ -12517,23 +12517,7 @@ renderExpenses();
       if (!orig) return null;
       const norm = hindiWordsToDigits(orig);
 
-      // 1. Detect service type
-      const hasOil = /(तेल|oil|tel)/i.test(norm);
-      const hasMustard = /(सरसों|सरसो|sarson|पेराई|पेरना|perai|mustard)/i.test(norm);
-      const hasRice = /(चावल|धान|chawal|rice)/i.test(norm);
-      const hasWheat = /(गेहूं|गेहूँ|gehu|gehun|पिसाई|पीसना|pisai|wheat|दर्रा|मैदा)/i.test(norm);
-      const hasAtta = /(आटा|aata|atta|flour)/i.test(norm);
-      const isSale = /(बिका|बीघा|भीगा|बेचा|बिक्री|बेचना|सेल|sale|sold|लीटर|litre|liter)/i.test(norm);
-
-      let svc = 'jarda';
-      if (hasAtta && (isSale || !/(पिसाई|पीसना|pisai)/i.test(norm))) svc = 'flour';
-      else if (hasMustard && !isSale) svc = 'mustard';
-      else if (hasOil && (isSale || !hasMustard)) svc = 'oil';
-      else if (hasRice) svc = 'rice';
-      else if (hasWheat) svc = 'jarda';
-      else if (hasOil) svc = 'oil';
-
-      // 2. Extract quantity (kg or litre) & rate
+      // 1. Extract quantity (kg or litre) & rate FIRST (so rate also helps disambiguate)
       const qtyMatch = norm.match(/(\d+(?:\.\d+)?)\s*(?:किलो|केजी|kg|kilo|लीटर|ली\.?|litre|liter)/i);
       const rateMatch = norm.match(/(?:रेट|दर|भाव|हिसाब|@|रुपये|रुपए|rs|₹)\s*(?:से|में|का|के)?\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:के\s*रेट|रुपये|रुपए|₹|rs)/i);
       const allNums = (norm.match(/\d+(?:\.\d+)?/g) || []).map(Number);
@@ -12544,6 +12528,36 @@ renderExpenses();
 
       if (qty === null && allNums.length >= 1) qty = allNums[0];
       if (rate === null && allNums.length >= 2) rate = allNums[1];
+
+      // 2. Detect service type (including Google Hindi voice typos like आता/अटा/बीघा)
+      const hasOil = /(तेल|oil|tel)/i.test(norm);
+      const hasMustard = /(सरसों|सरसो|sarson|पेराई|पेरना|perai|mustard)/i.test(norm);
+      const hasRice = /(चावल|धान|chawal|rice)/i.test(norm);
+      const hasGrind = /(पिसाई|पीसना|पीसने|pisai)/i.test(norm);
+      const hasWheat = /(गेहूं|गेहूँ|gehu|gehun|wheat|दर्रा|मैदा)/i.test(norm);
+      const hasAtta = /(आटा|आटे|आता|अटा|अट्टा|aata|atta|flour)/i.test(norm);
+      const isSale = /(बिका|बिक|बीघा|भीगा|बेचा|बेच|बिक्री|बेचना|दिया|सेल|sale|sold|लीटर|litre|liter)/i.test(norm);
+
+      let svc = 'jarda';
+      let flourSubType = hasRice ? 'चावल का आटा' : 'गेहूं का आटा';
+      if (hasAtta && (isSale || !hasGrind)) {
+        svc = 'flour';
+      } else if (hasMustard && !isSale) {
+        svc = 'mustard';
+      } else if (hasOil && (isSale || !hasMustard)) {
+        svc = 'oil';
+      } else if (hasRice && isSale && !hasGrind) {
+        svc = 'flour';
+        flourSubType = 'चावल का आटा';
+      } else if (hasRice) {
+        svc = 'rice';
+      } else if (rate !== null && rate >= 25 && rate <= 65 && !hasGrind && !hasOil && !hasMustard) {
+        svc = 'flour';
+      } else if (hasWheat || hasGrind) {
+        svc = 'jarda';
+      } else if (hasOil) {
+        svc = 'oil';
+      }
 
       // 3. Extract optional customer name (e.g. "रमेश के नाम से ..." or "ग्राहक सुरेश ...")
       let custName = '';
@@ -12559,13 +12573,32 @@ renderExpenses();
       let summaryLabel = '';
       const cfg = {
         oil:     { body: 'oilBody',     nameId: 'oilCustName',     phoneId: 'oilCustPhone',     qtyId: isLitre ? 'oilLitre' : 'oilQty', rateId: 'oilRate',     calc: () => calcOil(isLitre ? 'litre' : 'qty'), lbl: 'तेल बिक्री' },
-        flour:   { body: 'flourBody',   nameId: 'flourCustName',   phoneId: 'flourCustPhone',   qtyId: 'flourKg',                         rateId: 'flourRate',   calc: () => calcFlour('kg'),                   lbl: 'आटा बिक्री' },
+        flour:   { body: 'flourBody',   nameId: 'flourCustName',   phoneId: 'flourCustPhone',   qtyId: 'flourKg',                         rateId: 'flourRate',   calc: () => calcFlour('kg'),                   lbl: flourSubType },
         jarda:   { body: 'wheatBody',   nameId: 'jardaCustName',   phoneId: 'jardaCustPhone',   qtyId: 'wheatInput',                      rateId: 'pisaiRate',   calc: () => calcJarda(),                       lbl: 'गेहूं पिसाई' },
         rice:    { body: 'riceBody',    nameId: 'riceCustName',    phoneId: 'riceCustPhone',    qtyId: 'riceInput',                       rateId: 'riceRate',    calc: () => calcRice(),                        lbl: 'चावल पिसाई' },
         mustard: { body: 'mustardBody', nameId: 'mustardCustName', phoneId: 'mustardCustPhone', qtyId: 'mustardKg',                       rateId: 'mustardRate', calc: () => calcMustard(),                     lbl: 'सरसों पेराई' }
       }[svc];
 
       openAccordionSectionByBodyId(cfg.body);
+      if (svc === 'flour') {
+        const subId = flourSubType === 'चावल का आटा' ? 'flourRiceSubBody' : 'flourWheatSubBody';
+        const subEl = document.getElementById(subId);
+        const typeEl = document.getElementById('flourType');
+        const fw = document.getElementById('flourFormWrapper');
+        if (subEl && (subEl.style.display === 'none' || subEl.style.display === '')) {
+          const hdr = subEl.previousElementSibling;
+          if (typeof toggleFlourSubSection === 'function' && hdr) {
+            toggleFlourSubSection(flourSubType, subId, hdr);
+          } else {
+            if (typeEl) typeEl.value = flourSubType;
+            if (fw) { subEl.appendChild(fw); fw.style.display = 'block'; }
+            subEl.style.display = 'block';
+          }
+        } else if (typeEl) {
+          typeEl.value = flourSubType;
+          if (fw) fw.style.display = 'block';
+        }
+      }
       if (custName) {
         const nEl = document.getElementById(cfg.nameId);
         const pEl = document.getElementById(cfg.phoneId);
