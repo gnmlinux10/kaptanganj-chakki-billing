@@ -12025,24 +12025,25 @@ renderExpenses();
   <!-- Smart Anti-Blink Digital Scale Camera Modal -->
   <div class="modal-overlay" id="smartScaleCamModal" style="z-index: 10000; background: rgba(0,0,0,0.95);">
     <div style="width: 100vw; max-width: 520px; height: 100vh; display: flex; flex-direction: column; justify-content: space-between; padding: 14px; box-sizing: border-box;">
-      <div style="display: flex; justify-content: space-between; align-items: center; color: #ffffff;">
-        <div>
-          <div style="font-size: 16px; font-weight: 900; color: #fde047;">📷 एंटी-ब्लिंक स्केल कैमरा</div>
-          <div style="font-size: 12px; color: #cbd5e1;">8 फ्रेम जोड़कर कांटे का वज़न बिना ब्लिंक साफ़ कैप्चर करता है</div>
+      <div style="display: flex; justify-content: space-between; align-items: center; color: #ffffff; gap: 8px;">
+        <div style="flex: 1;">
+          <div style="font-size: 16px; font-weight: 900; color: #fde047;">📷 क्लियर स्केल कैमरा</div>
+          <div style="font-size: 12px; color: #cbd5e1;">तेज़ बर्स्ट से बिना धुंधलापन सबसे साफ़ नंबर चुनता है</div>
         </div>
-        <button type="button" onclick="closeSmartScaleCamera()" style="background: #ffffff; color: #0f172a; border: none; border-radius: 50%; width: 38px; height: 38px; font-size: 18px; font-weight: 900; cursor: pointer;">✕</button>
+        <button type="button" id="smartScaleTorchBtn" onclick="toggleSmartScaleTorch()" style="display:none; background: #1e293b; color: #fde047; border: 1.5px solid #fde047; border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap;">🔦 लाइट: OFF</button>
+        <button type="button" onclick="closeSmartScaleCamera()" style="background: #ffffff; color: #0f172a; border: none; border-radius: 50%; width: 38px; height: 38px; font-size: 18px; font-weight: 900; cursor: pointer; flex-shrink: 0;">✕</button>
       </div>
 
       <div style="position: relative; flex: 1; margin: 10px 0; border-radius: 14px; overflow: hidden; border: 2px solid #fde047; background: #000; display: flex; align-items: center; justify-content: center;">
         <video id="smartScaleVideo" autoplay playsinline muted style="width: 100%; height: 100%; object-fit: cover;"></video>
-        <div id="smartScaleCapturingBadge" style="display: none; position: absolute; inset: 0; background: rgba(0,0,0,0.55); color: #fde047; font-size: 19px; font-weight: 900; align-items: center; justify-content: center; text-align: center; padding: 20px;">
-          ⚡ 12 फ्रेम एंटी-ब्लिंक कैप्चर (0.5s)...<br><span style="font-size:13px; color:#fff;">कृपया फोन 1 सेकंड स्थिर रखें</span>
+        <div id="smartScaleCapturingBadge" style="display: none; position: absolute; inset: 0; background: rgba(0,0,0,0.45); color: #fde047; font-size: 18px; font-weight: 900; align-items: center; justify-content: center; text-align: center; padding: 20px;">
+          ⚡ सबसे साफ़ फोटो चुन रहा है...
         </div>
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 8px;">
         <button type="button" id="smartScaleCaptureBtn" onclick="captureAntiBlinkScalePhoto()" style="width: 100%; padding: 14px; border-radius: 12px; border: none; background: linear-gradient(135deg, #fde047, #f59e0b); color: #0f172a; font-size: 18px; font-weight: 900; cursor: pointer; box-shadow: 0 4px 14px rgba(245,158,11,0.4);">
-          📸 फोटो लें (एंटी-ब्लिंक HD)
+          📸 फोटो लें (क्लियर HD)
         </button>
         <button type="button" onclick="fallbackToSystemCamera()" style="width: 100%; padding: 10px; border-radius: 10px; border: 1.5px solid #64748b; background: #1e293b; color: #f8fafc; font-size: 14px; font-weight: 700; cursor: pointer;">
           📁 सामान्य कैमरा / गैलरी से चुनें
@@ -12121,9 +12122,10 @@ renderExpenses();
       }
     })();
 
-    // ====== Anti-Blink Digital Scale Multi-Frame Camera ======
+    // ====== Anti-Blink Digital Scale Smart Camera (Best-Frame + Torch + Exposure) ======
     let _smartCamTarget = null;
     let _smartCamStream = null;
+    let _smartCamTorchOn = false;
 
     function applyCapturedDataUrl(targetType, dataUrl) {
       if (targetType === 'edit') {
@@ -12147,6 +12149,25 @@ renderExpenses();
       if (inp) inp.click();
     }
 
+    async function toggleSmartScaleTorch() {
+      if (!_smartCamStream) return;
+      const track = _smartCamStream.getVideoTracks()[0];
+      if (!track || !track.applyConstraints) return;
+      _smartCamTorchOn = !_smartCamTorchOn;
+      try {
+        await track.applyConstraints({ advanced: [{ torch: _smartCamTorchOn }] });
+        localStorage.setItem('chakki_cam_torch_pref', _smartCamTorchOn ? '1' : '0');
+      } catch (e) {
+        _smartCamTorchOn = false;
+      }
+      const tb = document.getElementById('smartScaleTorchBtn');
+      if (tb) {
+        tb.innerText = _smartCamTorchOn ? '🔦 लाइट: ON' : '🔦 लाइट: OFF';
+        tb.style.background = _smartCamTorchOn ? '#fde047' : '#1e293b';
+        tb.style.color = _smartCamTorchOn ? '#0f172a' : '#fde047';
+      }
+    }
+
     async function openSmartScaleCamera(targetType) {
       _smartCamTarget = targetType;
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -12155,15 +12176,42 @@ renderExpenses();
       }
       const modal = document.getElementById('smartScaleCamModal');
       const video = document.getElementById('smartScaleVideo');
+      const torchBtn = document.getElementById('smartScaleTorchBtn');
       try {
         _smartCamStream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
           audio: false
         });
+        _smartCamTorchOn = false;
         try {
           const track = _smartCamStream.getVideoTracks()[0];
-          if (track && track.applyConstraints) {
-            await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+          if (track) {
+            const caps = track.getCapabilities ? track.getCapabilities() : {};
+            const adv = [];
+            if (caps.focusMode && caps.focusMode.includes('continuous')) adv.push({ focusMode: 'continuous' });
+            // Slight negative exposure prevents bright green scale LEDs from blooming at night
+            if (caps.exposureCompensation && typeof caps.exposureCompensation.min === 'number') {
+              const targetEv = Math.max(caps.exposureCompensation.min, Math.min(caps.exposureCompensation.max, -0.6));
+              adv.push({ exposureCompensation: targetEv });
+            }
+            if (caps.torch) {
+              const savedTorch = localStorage.getItem('chakki_cam_torch_pref') === '1';
+              if (savedTorch) {
+                _smartCamTorchOn = true;
+                adv.push({ torch: true });
+              }
+              if (torchBtn) {
+                torchBtn.style.display = 'inline-block';
+                torchBtn.innerText = _smartCamTorchOn ? '🔦 लाइट: ON' : '🔦 लाइट: OFF';
+                torchBtn.style.background = _smartCamTorchOn ? '#fde047' : '#1e293b';
+                torchBtn.style.color = _smartCamTorchOn ? '#0f172a' : '#fde047';
+              }
+            } else if (torchBtn) {
+              torchBtn.style.display = 'none';
+            }
+            if (adv.length > 0 && track.applyConstraints) {
+              await track.applyConstraints({ advanced: adv });
+            }
           }
         } catch (ce) {}
         video.srcObject = _smartCamStream;
@@ -12183,6 +12231,38 @@ renderExpenses();
         try { _smartCamStream.getTracks().forEach(t => t.stop()); } catch (e) {}
         _smartCamStream = null;
       }
+      _smartCamTorchOn = false;
+    }
+
+    function scoreScaleFrameSharpnessAndLed(canvas) {
+      // Sample lower-center region (where the digital scale sits) to pick the single frame
+      // where LED digits are ON (not mid-blink) AND edges are sharpest (no hand shake)!
+      const sw = 160, sh = 120;
+      const tmp = document.createElement('canvas');
+      tmp.width = sw;
+      tmp.height = sh;
+      const tctx = tmp.getContext('2d');
+      tctx.drawImage(canvas, 0, Math.floor(canvas.height * 0.4), canvas.width, Math.ceil(canvas.height * 0.6), 0, 0, sw, sh);
+      const data = tctx.getImageData(0, 0, sw, sh).data;
+      let ledScore = 0;
+      let edgeScore = 0;
+      for (let y = 1; y < sh - 1; y++) {
+        for (let x = 1; x < sw - 1; x++) {
+          const i = (y * sw + x) * 4;
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          // Green or Red 7-segment LED pixels
+          const greenGlow = g - Math.max(r, b);
+          const redGlow = r - Math.max(g, b);
+          if (g > 150 && greenGlow > 25) ledScore += greenGlow;
+          else if (r > 150 && redGlow > 35) ledScore += redGlow;
+          // Local luminance edge contrast (sharpness)
+          const lum = (r + g + b);
+          const lumR = (data[i + 4] + data[i + 5] + data[i + 6]);
+          const lumD = (data[i + sw * 4] + data[i + sw * 4 + 1] + data[i + sw * 4 + 2]);
+          edgeScore += Math.abs(lum - lumR) + Math.abs(lum - lumD);
+        }
+      }
+      return ledScore * 4 + edgeScore * 0.08;
     }
 
     async function captureAntiBlinkScalePhoto() {
@@ -12202,26 +12282,28 @@ renderExpenses();
         if (w > h && w > MAX_DIM) { h = Math.round(h * MAX_DIM / w); w = MAX_DIM; }
         else if (h >= w && h > MAX_DIM) { w = Math.round(w * MAX_DIM / h); h = MAX_DIM; }
 
+        // Capture 5 crisp individual frames over ~150ms (fast enough for zero hand-shake smear)
+        // and select the SINGLE sharpest frame where the scale LED is fully lit — no ghosting!
+        let bestDataUrl = '';
+        let bestScore = -1;
         const canvas = document.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext('2d');
 
-        // Frame 1 normal draw, then 7 more frames over ~350ms using 'lighten' (pixel MAX)
-        // so blinking 7-segment LED digits on digital scales stay 100% solid!
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.drawImage(video, 0, 0, w, h);
-        ctx.globalCompositeOperation = 'lighten';
-        for (let i = 0; i < 11; i++) {
-          await new Promise(r => setTimeout(r, 45));
+        for (let i = 0; i < 5; i++) {
+          if (i > 0) await new Promise(r => setTimeout(r, 35));
           ctx.drawImage(video, 0, 0, w, h);
+          const sc = scoreScaleFrameSharpnessAndLed(canvas);
+          if (sc > bestScore || !bestDataUrl) {
+            bestScore = sc;
+            bestDataUrl = canvas.toDataURL('image/jpeg', 0.90);
+          }
         }
-        ctx.globalCompositeOperation = 'source-over';
 
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
         const t = _smartCamTarget;
         closeSmartScaleCamera();
-        applyCapturedDataUrl(t, dataUrl);
+        applyCapturedDataUrl(t, bestDataUrl);
       } catch (e) {
         fallbackToSystemCamera();
       } finally {
