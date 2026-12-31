@@ -599,10 +599,12 @@
     </div>
     <div id="summaryDetailsBody" style="display: none; margin-top: 8px;">
     <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; font-size: 15px;">
-      <div style="grid-column: span 2;">🌾 <strong>गेहूं/चावल पिसाई:</strong> <span id="quickTodayWheatRice">0.0 kg</span> <span id="quickTodayWheatRiceProfit" style="color:#047857; font-weight:800;">(₹0)</span></div>
-      <div>🍞 <strong>आटा विक्री:</strong> <span id="quickTodayFlour">0.0 kg</span> <span id="quickTodayFlourProfit" style="color:#047857; font-weight:800;">(₹0)</span></div>
-      <div>⚙️ <strong>सरसों पैराई:</strong> <span id="quickTodayMustard">0.0 kg</span> <span id="quickTodayMustardProfit" style="color:#047857; font-weight:800;">(₹0)</span></div>
-      <div style="grid-column: span 2;">🛢️ <strong>तेल विक्री:</strong> <span id="quickTodayOil">0.0 kg</span> <span id="quickTodayOilProfit" style="color:#047857; font-weight:800;">(₹0)</span></div>
+      <div style="grid-column: span 2; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 6px; font-size: 16px; line-height: 1.35;">
+        <div>🌾 <strong>पिसाई:</strong> <span id="quickTodayWheatRice">0.0 kg</span> <span id="quickTodayWheatRiceProfit" style="color:#047857; font-weight:800; white-space:nowrap;">(₹0)</span></div>
+        <div>🍞 <strong>आटा बिक्री:</strong> <span id="quickTodayFlour">0.0 kg</span> <span id="quickTodayFlourProfit" style="color:#047857; font-weight:800; white-space:nowrap;">(₹0)</span></div>
+        <div>⚙️ <strong>पेराई:</strong> <span id="quickTodayMustard">0.0 kg</span> <span id="quickTodayMustardProfit" style="color:#047857; font-weight:800; white-space:nowrap;">(₹0)</span></div>
+        <div>🛢️ <strong>तेल बिक्री:</strong> <span id="quickTodayOil">0.0 kg</span> <span id="quickTodayOilProfit" style="color:#047857; font-weight:800; white-space:nowrap;">(₹0)</span></div>
+      </div>
       <div style="grid-column: span 2; border-top: 1px dashed #bfdbfe; padding-top: 4px; display: flex; justify-content: space-between;">
         <div>💰 <strong>कुल गल्ला (Cash In):</strong> <span id="quickTodayCash" style="color: var(--success); font-weight: 700;">₹ 0</span></div>
         <span style="color: var(--danger);">🔴 <strong>कुल बाकी:</strong> <span id="quickTotalDue">₹ 0</span></span>
