@@ -543,7 +543,7 @@
     <h1 style="font-size: 18.5px;">🌾 चक्की एवं तेल बिलिंग सिस्टम</h1>
     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
       <div class="shop-subtitle" id="shopNameDisplay">कप्तानगंज आटा और तेल मिल</div>
-      <span id="appVersionBadge" style="font-size: 11px; font-weight: 800; background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; border-radius: 999px; padding: 1px 7px; white-space: nowrap;">v6.16</span>
+      <span id="appVersionBadge" style="font-size: 11px; font-weight: 800; background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; border-radius: 999px; padding: 1px 7px; white-space: nowrap;">v6.17</span>
     </div>
     <div style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
       <div style="display: flex; align-items: center; gap: 5px;">
@@ -2867,7 +2867,7 @@
     const STORAGE_KEY_RECORDS = 'chakki_sales_ledger_v2';
     const STORAGE_KEY_SETTINGS = 'chakki_settings_v2';
 
-    const APP_VERSION = 'v6.16';
+    const APP_VERSION = 'v6.17';
     window._photoVaultCache = window._photoVaultCache || {};
     (function initPhotoVaultIDB() {
       if (!window.indexedDB) return;
@@ -7960,6 +7960,17 @@ let activeVoiceRecognition = null;
                       const statusTag = r.isPaid
                         ? `<span style="background:#dcfce7; color:#15803d; padding:1px 6px; border-radius:999px; font-size:11px; font-weight:800;">नकद</span>`
                         : `<span style="background:#fee2e2; color:#b91c1c; padding:1px 6px; border-radius:999px; font-size:11px; font-weight:800;">बाकी</span>`;
+                      const isBagBrief = (r.type === 'jarda' || r.type === 'rice' || r.type === 'mustard' || (!r.type && r.item && (r.item.includes('पिसाई') || r.item.includes('पेराई'))));
+                      let deyHtml = '';
+                      if (isBagBrief && typeof getNetDeliverableQty === 'function') {
+                        const netDey = Math.max(0, parseFloat(getNetDeliverableQty(r).toFixed(2)));
+                        if (netDey > 0) {
+                          const deyLabel = (r.type === 'rice' || (!r.type && r.item && r.item.includes('चावल')))
+                            ? 'देय चावल'
+                            : ((r.type === 'mustard' || (!r.type && r.item && (r.item.includes('पेराई') || r.item.includes('सरसों')))) ? 'देय तेल' : 'देय आटा');
+                          deyHtml = `<div style="margin-top: 3px; display: inline-block; background: #dcfce7; color: #15803d; border: 1px solid #86efac; border-radius: 5px; padding: 1px 7px; font-size: 13px; font-weight: 900;">✅ ${deyLabel}: ${netDey.toFixed(2)} kg</div>`;
+                        }
+                      }
 
                       tHtml += `
                         <div style="flex-shrink: 0; background: #ffffff; border: 1.5px solid ${idx === 0 ? '#1e40af' : '#cbd5e1'}; border-radius: 8px; overflow: hidden; box-shadow: ${idx === 0 ? '0 2px 6px rgba(30,64,175,0.14)' : '0 1px 2px rgba(0,0,0,0.04)'};">
@@ -7974,6 +7985,7 @@ let activeVoiceRecognition = null;
                               <div style="font-size: 14px; font-weight: 800; color: #0f172a; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                                 ${escapeHtmlText(r.customer || 'ग्राहक')} • ${escapeHtmlText(r.item || 'सेवा')} (${r.qty || 0} ${r.unit || 'kg'})${escapeHtmlText(boriTxt)}
                               </div>
+                              ${deyHtml}
                             </div>
                             <div style="text-align: right; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 3px;">
                               <div style="font-size: 15px; font-weight: 900; color: ${amtRound < 0 ? '#1d4ed8' : (r.isPaid ? '#15803d' : '#b91c1c')};">${amtLabel}</div>
