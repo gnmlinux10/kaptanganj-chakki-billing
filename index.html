@@ -2770,16 +2770,14 @@
         extraValue = Math.round(retainedKg * rfRate);
       } else if (r.type === 'mustard' || (!r.type && r.item && (r.item.includes('पेराई') || r.item.includes('सरसों')))) {
         if (r.isKhaliBought) {
-          if (r.millIncome !== undefined && r.millIncome !== null && !isNaN(parseFloat(r.millIncome))) {
-            return Math.round(parseFloat(r.millIncome));
-          }
-          let buyRate = parseFloat(r.khaliBuyRate) || 25;
+          let piraiAmt = r.piraiAmount !== undefined ? Math.round(parseFloat(r.piraiAmount) || 0) : Math.round((parseFloat(r.qty) || 0) * (parseFloat(r.rate) || 0));
+          let buyRate = parseFloat(r.khaliBuyRate) || 0;
           let mktRate = (r.paramSnapshot && r.paramSnapshot.khaliRate !== undefined)
             ? parseFloat(r.paramSnapshot.khaliRate)
-            : (settings.defaultKhaliRate || 34.75);
+            : (settings.defaultKhaliRate || 29.85);
           let khaliKg = parseFloat(r.khaliBuyKg) || ((parseFloat(r.qty) || 0) * 0.64);
           extraValue = Math.round(khaliKg * Math.max(0, mktRate - buyRate));
-          return Math.round(baseCash + extraValue);
+          return Math.round(piraiAmt + extraValue);
         }
         if (r.millIncome !== undefined && r.millIncome !== null && !isNaN(parseFloat(r.millIncome))) {
           return Math.round(parseFloat(r.millIncome));
@@ -3819,8 +3817,8 @@
         khaliBuyAmt = Math.round(buyKg * buyRate);
         finalSettlement = totalPirai - khaliBuyAmt; // Cash settlement with customer (e.g. -94)
 
-        let marketKhaliRate = settings.defaultKhaliRate || 32;
-        let khaliProfit = buyKg * (marketKhaliRate - buyRate); // e.g. 5 * (32 - 25) = 35 (or 7 * 5 = 35)
+        let marketKhaliRate = settings.defaultKhaliRate || 29.85;
+        let khaliProfit = buyKg * Math.max(0, marketKhaliRate - buyRate); // Resale margin = Market Rate - Buy Rate
         millIncome = totalPirai + khaliProfit; // Mill's actual earning for ledger = Pirai + Khali resale margin
 
         mustardCalcData.khaliBuyRate = buyRate;
@@ -4886,11 +4884,9 @@
                     r.amount = netSet;
                     if (r.isPaid) r.paidAmount = netSet;
                     let snapK = (r.paramSnapshot && typeof r.paramSnapshot === 'object') ? r.paramSnapshot : null;
-                    if (!snapK || r.millIncome === undefined || r.millIncome === null || isNaN(parseFloat(r.millIncome))) {
-                      let marketRate = (snapK && snapK.khaliRate !== undefined ? parseFloat(snapK.khaliRate) : null) || settings.defaultKhaliRate || 34.75;
-                      let profit = Math.round(kBuyKg * Math.max(0, marketRate - kBuyRate));
-                      r.millIncome = piraiAmt + profit;
-                    }
+                    let marketRate = (snapK && snapK.khaliRate !== undefined ? parseFloat(snapK.khaliRate) : null) || settings.defaultKhaliRate || 29.85;
+                    let profit = Math.round(kBuyKg * Math.max(0, marketRate - kBuyRate));
+                    r.millIncome = piraiAmt + profit;
                 } else if (!r.paramSnapshot) {
                     r.netSettlement = piraiAmt;
                     r.amount = piraiAmt;
