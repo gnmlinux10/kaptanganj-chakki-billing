@@ -9176,9 +9176,17 @@ function closeEditModal() {
       if (rec.type === 'rice' || (!rec.type && rec.item && rec.item.includes('चावल'))) {
         const snapR = getRecordParamSnapshot(rec);
         const rCutPer20 = snapR.riceJardaGramPer20Kg !== undefined ? parseFloat(snapR.riceJardaGramPer20Kg) : (settings.riceJardaGramPer20Kg !== undefined ? parseFloat(settings.riceJardaGramPer20Kg) : 500);
+        const rLossPer20 = snapR.actualRiceJardaLossPer20Kg !== undefined ? parseFloat(snapR.actualRiceJardaLossPer20Kg) : (settings.defaultActualRiceJardaLossPer20Kg !== undefined ? parseFloat(settings.defaultActualRiceJardaLossPer20Kg) : 400);
         const cutGrams = rec.qty * (rCutPer20 / 20);
         rec.cutGrams = cutGrams;
         rec.netRiceKg = parseFloat((rec.qty - (cutGrams / 1000)).toFixed(2));
+        if (!rec.isDiscounted) {
+          rec.amount = roundUpToFive(rec.qty * rec.rate);
+        }
+        const actualRiceLossKg = (rec.qty * (rLossPer20 / 20)) / 1000;
+        const retainedRiceKg = Math.max(0, (cutGrams / 1000) - actualRiceLossKg);
+        const rfRate = snapR.riceFlourRate || settings.defaultRiceFlourRate || 45;
+        rec.millIncome = Math.round((rec.amount || 0) + Math.round(retainedRiceKg * rfRate));
       } else if (rec.type === 'jarda' || (!rec.type && rec.item && rec.item.includes('पिसाई'))) {
         rec.advanceFlour = advVal;
         const isM = document.getElementById('editIsMaida')?.checked || false;
@@ -9188,12 +9196,12 @@ function closeEditModal() {
         if (isM) rec.item = 'गेहूं मैदा पिसाई';
         else if (isD) rec.item = 'गेहूं दर्रा (पशु आहार)';
         else rec.item = 'गेहूं पिसाई';
+        if (rec.isFlourBought) rec.item += ' (आटा खरीद सहित)';
         const snapJ = getRecordParamSnapshot(rec);
         const cutPer20Kg = snapJ.jardaGramPer20Kg !== undefined ? snapJ.jardaGramPer20Kg : (settings.jardaGramPer20Kg !== undefined ? settings.jardaGramPer20Kg : 500);
         const ratePerKg = cutPer20Kg / 20;
         const cutGrams = rec.qty * ratePerKg;
         rec.cutGrams = cutGrams;
-        rec.netFlourKg = parseFloat((rec.qty - (cutGrams / 1000) - advVal).toFixed(2));
 
         let actualLossPer20Kg = snapJ.actualJardaLossPer20Kg !== undefined ? snapJ.actualJardaLossPer20Kg : (settings.defaultActualJardaLossPer20Kg !== undefined ? settings.defaultActualJardaLossPer20Kg : (cutPer20Kg / 2));
         let actualLossRate = actualLossPer20Kg / 20;
@@ -9202,8 +9210,22 @@ function closeEditModal() {
         if (retainedKg < 0) retainedKg = 0;
         let fRate = snapJ.flourRate || settings.defaultFlourRate || 35;
         let jProfit = Math.round(retainedKg * fRate);
-        rec.amount = Math.round(rec.qty * rec.rate);
-        rec.millIncome = rec.amount + jProfit;
+        const pAmt = Math.round(rec.qty * rec.rate);
+        rec.pisaiAmount = pAmt;
+        if (rec.isFlourBought) {
+          const buyR = parseFloat(rec.flourBuyRate) || (snapJ.flourBuyRate || settings.defaultFlourBuyRate || 30);
+          const buyKg = buyR > 0 ? parseFloat((pAmt / buyR).toFixed(2)) : 0;
+          rec.flourBuyKg = buyKg;
+          rec.flourBuyAmount = pAmt;
+          rec.amount = 0;
+          rec.netFlourKg = parseFloat(Math.max(0, rec.qty - (cutGrams / 1000) - advVal - buyKg).toFixed(2));
+          const boughtMargin = Math.round(buyKg * Math.max(0, fRate - buyR));
+          rec.millIncome = pAmt + jProfit + boughtMargin;
+        } else {
+          rec.netFlourKg = parseFloat((rec.qty - (cutGrams / 1000) - advVal).toFixed(2));
+          if (!rec.isDiscounted) rec.amount = pAmt;
+          rec.millIncome = (rec.amount || 0) + jProfit;
+        }
       } else if (rec.type === 'mustard' || (!rec.type && rec.item && (rec.item.includes('पेराई') || rec.item.includes('सरसों')))) {
         rec.advanceOil = advVal;
         const isKhaliB = document.getElementById('editIsKhaliBought')?.checked || false;
