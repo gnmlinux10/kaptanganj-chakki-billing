@@ -543,7 +543,7 @@
     <h1 style="font-size: 18.5px;">🌾 चक्की एवं तेल बिलिंग सिस्टम</h1>
     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
       <div class="shop-subtitle" id="shopNameDisplay">कप्तानगंज आटा और तेल मिल</div>
-      <span id="appVersionBadge" style="font-size: 11px; font-weight: 800; background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; border-radius: 999px; padding: 1px 7px; white-space: nowrap;">v6.18</span>
+      <span id="appVersionBadge" style="font-size: 11px; font-weight: 800; background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; border-radius: 999px; padding: 1px 7px; white-space: nowrap;">v6.19</span>
     </div>
     <div style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
       <div style="display: flex; align-items: center; gap: 5px;">
@@ -2867,7 +2867,7 @@
     const STORAGE_KEY_RECORDS = 'chakki_sales_ledger_v2';
     const STORAGE_KEY_SETTINGS = 'chakki_settings_v2';
 
-    const APP_VERSION = 'v6.18';
+    const APP_VERSION = 'v6.19';
     window._photoVaultCache = window._photoVaultCache || {};
     (function initPhotoVaultIDB() {
       if (!window.indexedDB) return;
@@ -10569,7 +10569,7 @@ function closeModal() {
         const cutG = rec.cutGrams !== undefined ? rec.cutGrams : (rec.qty * ((settings.riceJardaGramPer20Kg !== undefined ? parseFloat(settings.riceJardaGramPer20Kg) : 500) / 20));
         const cutKg = Number((cutG / 1000) || 0).toFixed(2);
         const netRice = rec.netRiceKg !== undefined ? rec.netRiceKg : (rec.qty ? (rec.qty - cutKg).toFixed(2) : 0);
-        return `चावल: ${rec.qty} kg | जरता: -${cutKg} kg | देय चावल: ${netRice} kg | दर: ₹${formatINR(rec.rate)}` + payInfo + profitLine;
+        return `चावल: ${rec.qty} kg | जरता: -${cutKg} kg` + payInfo + profitLine;
       } else if (rec.type === 'jarda' || (!rec.type && rec.item && rec.item.includes('पिसाई'))) {
         const advF = rec.advanceFlour || 0;
         const cutG = rec.cutGrams !== undefined ? rec.cutGrams : (rec.qty * (settings.jardaGramPerKg || 25));
