@@ -10465,10 +10465,11 @@ function closeModal() {
         let liability = rec.netSettlement !== undefined ? rec.netSettlement : (rec.amount || 0);
 
         let piraiAmtVal = Math.round((rec.qty || 0) * (rec.rate || 0));
+        const mustardProfitHtml = ` | <span style="display:inline-block; background:#dcfce7; color:#15803d; border:1.5px solid #22c55e; padding:2px 8px; border-radius:6px; font-weight:900;">🟢 हमारा लाभ: ₹${formatINR(Math.round(netProfitVal))}</span>`;
         if (rec.isKhaliBought) {
             let khaliBuyAmt = Math.round((rec.khaliBuyKg || 0) * (rec.khaliBuyRate || 0)) || (rec.khaliBuyAmount || 0);
             let effNetSet = piraiAmtVal - khaliBuyAmt;
-            khaliBoughtStr = ` | खल खरीदा: ${rec.khaliBuyKg}kg @ ₹${formatINR(rec.khaliBuyRate)}/kg (कुल ₹${formatINR(khaliBuyAmt)})`;
+            khaliBoughtStr = ` | खल खरीदा: ${rec.khaliBuyKg} kg`;
             
             if (effNetSet < 0) {
                 settlementStr = ` | <span style="display:inline-block; background:#fee2e2; color:#b91c1c; border:1.5px solid #ef4444; padding:2px 8px; border-radius:6px; font-weight:900;">🔴 ग्राहक को देना है: ₹${formatINR(Math.abs(Math.round(effNetSet)))}</span>`;
@@ -10485,8 +10486,8 @@ function closeModal() {
         const estOilDisplay = `<span style="display:none;"> | अनुमानित तेल: ~${rec.estOilLtr || 0} kg</span>`;
         const estKhaliDisplay = `<span style="display:none;"> | खल: ~${rec.estKhaliKg || 0} kg</span>`;
         let coreStr = advO > 0 
-          ? `सरसों: ${rec.qty} kg | एडवांस तेल: -${advO} kg | तेल देय: ${netO} kg${estOilDisplay}${estKhaliDisplay}${khaliBoughtStr}${settlementStr}` 
-          : `सरसों: ${rec.qty} kg${estOilDisplay}${estKhaliDisplay}${khaliBoughtStr}${settlementStr}`;
+          ? `सरसों: ${rec.qty} kg | एडवांस तेल: -${advO} kg | तेल देय: ${netO} kg${estOilDisplay}${estKhaliDisplay}${khaliBoughtStr}${settlementStr}${mustardProfitHtml}` 
+          : `सरसों: ${rec.qty} kg${estOilDisplay}${estKhaliDisplay}${khaliBoughtStr}${settlementStr}${mustardProfitHtml}`;
         
         return coreStr + payInfo + profitLine;
       }
