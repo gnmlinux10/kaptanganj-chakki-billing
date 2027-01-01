@@ -541,7 +541,10 @@
 
   <header style="position: relative; padding-right: 112px; padding-left: 10px;">
     <h1 style="font-size: 18.5px;">🌾 चक्की एवं तेल बिलिंग सिस्टम</h1>
-    <div class="shop-subtitle" id="shopNameDisplay">कप्तानगंज आटा और तेल मिल</div>
+    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+      <div class="shop-subtitle" id="shopNameDisplay">कप्तानगंज आटा और तेल मिल</div>
+      <span id="appVersionBadge" style="font-size: 11px; font-weight: 800; background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; border-radius: 999px; padding: 1px 7px; white-space: nowrap;">v6.14</span>
+    </div>
     <div style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
       <div style="display: flex; align-items: center; gap: 5px;">
         <button type="button" onclick="openQuickCalculatorModal()" style="font-size: 18px; line-height: 1; cursor: pointer; background: #1e40af; color: #ffffff; border: 1.5px solid #93c5fd; border-radius: 8px; padding: 5px 8px; box-shadow: 0 2px 4px rgba(30,64,175,0.25); font-weight: 800; display: inline-flex; align-items: center; gap: 3px;" title="तुरंत कैलकुलेटर खोलें">🧮<span style="font-size: 11.5px; font-weight: 800;">Calc</span></button>
@@ -2864,10 +2867,66 @@
     const STORAGE_KEY_RECORDS = 'chakki_sales_ledger_v2';
     const STORAGE_KEY_SETTINGS = 'chakki_settings_v2';
 
+    const APP_VERSION = 'v6.14';
+    window._photoVaultCache = window._photoVaultCache || {};
+    (function initPhotoVaultIDB() {
+      if (!window.indexedDB) return;
+      try {
+        const req = indexedDB.open('ChakkiPhotoVault', 1);
+        req.onupgradeneeded = function(e) {
+          const dbv = e.target.result;
+          if (!dbv.objectStoreNames.contains('photos')) dbv.createObjectStore('photos');
+        };
+        req.onsuccess = function(e) {
+          const dbv = e.target.result;
+          window._photoVaultDB = dbv;
+          try {
+            const tx = dbv.transaction('photos', 'readonly');
+            const store = tx.objectStore('photos');
+            const curReq = store.openCursor();
+            let loadedCount = 0;
+            curReq.onsuccess = function(ev) {
+              const cur = ev.target.result;
+              if (cur) {
+                if (cur.value && !window._photoVaultCache[cur.key]) {
+                  window._photoVaultCache[cur.key] = cur.value;
+                  loadedCount++;
+                }
+                cur.continue();
+              } else if (loadedCount > 0 && typeof renderTodayCustomers === 'function') {
+                renderTodayCustomers();
+              }
+            };
+          } catch (err) {}
+        };
+      } catch (e) {}
+    })();
+    window.savePhotoToVault = function(id, photoData) {
+      if (!id || !photoData) return;
+      window._photoVaultCache[id] = photoData;
+      if (window._photoVaultDB) {
+        try {
+          const tx = window._photoVaultDB.transaction('photos', 'readwrite');
+          tx.objectStore('photos').put(photoData, id);
+        } catch (e) {}
+      }
+    };
+
     // 🛡️ Auto-protect localStorage from QuotaExceededError (5MB limit with HD photos)
+    // AND persist every photo into IndexedDB Photo Vault so ZERO photos are ever lost!
     (function() {
       const origSetItem = Storage.prototype.setItem;
       Storage.prototype.setItem = function(key, value) {
+        if (key === STORAGE_KEY_RECORDS) {
+          try {
+            const parsed = JSON.parse(value);
+            if (Array.isArray(parsed)) {
+              parsed.forEach(r => {
+                if (r && r.id && r.photo) window.savePhotoToVault(r.id, r.photo);
+              });
+            }
+          } catch (pe) {}
+        }
         try {
           return origSetItem.call(this, key, value);
         } catch (e) {
@@ -2882,6 +2941,7 @@
                   let kept = 0;
                   const trimmed = arr.map((r) => {
                     if (r && r.photo) {
+                      window.savePhotoToVault(r.id, r.photo);
                       if (kept < keepCount) { kept++; return r; }
                       const copy = Object.assign({}, r);
                       delete copy.photo;
@@ -4644,8 +4704,13 @@
          if (!records || !records.id) return;
          const delSet = new Set(getDeletedIdsList());
          if (delSet.has(records.id)) return;
-         const cleanRec = sanitizeForFirebase(records);
-         db.ref('ledger/' + records.id).set(cleanRec)
+         const recForCloud = Object.assign({}, records);
+         if (!recForCloud.photo && window._photoVaultCache && window._photoVaultCache[recForCloud.id]) {
+           recForCloud.photo = window._photoVaultCache[recForCloud.id];
+           delete recForCloud.photoStrippedLocal;
+         }
+         const cleanRec = sanitizeForFirebase(recForCloud);
+         db.ref('ledger/' + records.id).update(cleanRec)
            .then(() => {
              window._lastSyncErrorDetail = '';
              updateSyncStatus('success');
@@ -4667,7 +4732,12 @@
          const rawClean = Array.isArray(records) ? records.filter(r => r && r.id && !delSet.has(r.id)) : [];
          const cleanMap = {};
          rawClean.forEach(r => {
-           cleanMap[r.id] = sanitizeForFirebase(r);
+           const recForCloud = Object.assign({}, r);
+           if (!recForCloud.photo && window._photoVaultCache && window._photoVaultCache[recForCloud.id]) {
+             recForCloud.photo = window._photoVaultCache[recForCloud.id];
+             delete recForCloud.photoStrippedLocal;
+           }
+           cleanMap[r.id] = sanitizeForFirebase(recForCloud);
          });
          // Use update() instead of set() so we NEVER overwrite/delete entries added by another phone!
          db.ref('ledger').update(cleanMap)
@@ -7143,16 +7213,20 @@ let activeVoiceRecognition = null;
                 <div style="display: flex; justify-content: center; align-items: center; width: 100%;">${payBtn}</div>
               </div>
               </div>
-              ${(rec.photo || workBtn) ? `
+              ${(function(){
+                const cardPhoto = rec.photo || (window._photoVaultCache && window._photoVaultCache[rec.id]) || '';
+                if (!cardPhoto && !workBtn) return '';
+                return `
                 <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; width: 100%; margin-top: 6px;">
                   <div style="display: flex; align-items: center;">
-                    ${rec.photo ? `<img src="${rec.photo}" onclick="event.stopPropagation(); viewPhoto('${rec.photo}')" style="width:68px; height:68px; object-fit:cover; border-radius:8px; border:1.5px solid #2563eb; cursor:pointer; display:block;">` : ''}
+                    ${cardPhoto ? `<img src="${cardPhoto}" onclick="event.stopPropagation(); viewPhoto('${cardPhoto}')" style="width:68px; height:68px; object-fit:cover; border-radius:8px; border:1.5px solid #2563eb; cursor:pointer; display:block;">` : ''}
                   </div>
                   <div style="display: flex; align-items: center; margin-left: auto;">
                     ${workBtn}
                   </div>
                 </div>
-              ` : ''}
+              `;
+              })()}
               <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;">
                 <div style="font-size: 15px; color: var(--primary); font-weight: 700; background: #eff6ff; border: 1px solid #bfdbfe; padding: 3px 8px; border-radius: 4px; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">📅 ${rec.date} ${rec.time ? '| ' + rec.time : ''}</div>
                 ${getOperatorBadgeHtml(rec.addedBy)}
