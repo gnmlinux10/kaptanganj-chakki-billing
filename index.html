@@ -543,7 +543,7 @@
     <h1 style="font-size: 18.5px;">🌾 चक्की एवं तेल बिलिंग सिस्टम</h1>
     <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
       <div class="shop-subtitle" id="shopNameDisplay">कप्तानगंज आटा और तेल मिल</div>
-      <span id="appVersionBadge" style="font-size: 11px; font-weight: 800; background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; border-radius: 999px; padding: 1px 7px; white-space: nowrap;">v6.15</span>
+      <span id="appVersionBadge" style="font-size: 11px; font-weight: 800; background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; border-radius: 999px; padding: 1px 7px; white-space: nowrap;">v6.16</span>
     </div>
     <div style="position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: flex-end; gap: 4px;">
       <div style="display: flex; align-items: center; gap: 5px;">
@@ -615,11 +615,9 @@
         <div>⚙️ <strong>पेराई:</strong> <span id="quickTodayMustard">0.0 kg</span> <span id="quickTodayMustardProfit" style="color:#047857; font-weight:800; white-space:nowrap;">(₹0)</span></div>
         <div>🛢️ <strong>तेल बिक्री:</strong> <span id="quickTodayOil">0.0 kg</span> <span id="quickTodayOilProfit" style="color:#047857; font-weight:800; white-space:nowrap;">(₹0)</span></div>
       </div>
-      <div style="grid-column: span 2; border-top: 1px dashed #bfdbfe; padding-top: 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 15px;">
-        <div>💰 <strong>गल्ले में आया:</strong> <span id="quickTodayCash" style="color: var(--success); font-weight: 800;">₹ 0</span></div>
-        <div>💸 <strong>गल्ले से गया:</strong> <span id="quickTodayCashOut" style="color: #dc2626; font-weight: 800;">₹ 0</span></div>
-        <div>🏦 <strong>नेट गल्ला:</strong> <span id="quickTodayNetGalla" style="color: #1d4ed8; font-weight: 900;">₹ 0</span></div>
-        <div style="color: var(--danger);">🔴 <strong>कुल बाकी:</strong> <span id="quickTotalDue" style="font-weight: 800;">₹ 0</span></div>
+      <div style="grid-column: span 2; border-top: 1px dashed #bfdbfe; padding-top: 6px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 15px;">
+        <div>🏦 <strong>नेट गल्ला:</strong> <span id="quickTodayNetGalla" style="color: #1d4ed8; font-weight: 900;">₹ 0</span> <span style="font-size: 13px; color: #475569; font-weight: 700;">(Cash In: <span id="quickTodayCash" style="color: var(--success);">₹0</span>, Cash Out: <span id="quickTodayCashOut" style="color: #dc2626;">₹0</span>)</span></div>
+        <div style="color: var(--danger); white-space: nowrap;">🔴 <strong>कुल बाकी:</strong> <span id="quickTotalDue" style="font-weight: 800;">₹ 0</span></div>
       </div>
       <div style="grid-column: span 2; margin-top: 2px; padding: 6px 8px; background: #f0fdf4; border-radius: 6px; display: flex; flex-direction: column; gap: 4px; border: 1px solid #bbf7d0;">
         <div style="display: flex; justify-content: space-between; align-items: center;">
@@ -2869,7 +2867,7 @@
     const STORAGE_KEY_RECORDS = 'chakki_sales_ledger_v2';
     const STORAGE_KEY_SETTINGS = 'chakki_settings_v2';
 
-    const APP_VERSION = 'v6.15';
+    const APP_VERSION = 'v6.16';
     window._photoVaultCache = window._photoVaultCache || {};
     (function initPhotoVaultIDB() {
       if (!window.indexedDB) return;
@@ -6240,9 +6238,9 @@
       const pfEl = document.getElementById('quickTodayFlourProfit'); if (pfEl) pfEl.innerText = `(₹${formatINR(Math.round(profitF))})`;
       const pmEl = document.getElementById('quickTodayMustardProfit'); if (pmEl) pmEl.innerText = `(₹${formatINR(Math.round(profitM))})`;
       const poEl = document.getElementById('quickTodayOilProfit'); if (poEl) poEl.innerText = `(₹${formatINR(Math.round(profitO))})`;
-      document.getElementById('quickTodayCash').innerText = '₹ ' + formatINR(Math.round(cashIn));
+      document.getElementById('quickTodayCash').innerText = '₹' + formatINR(Math.round(cashIn));
       const cashOutEl = document.getElementById('quickTodayCashOut');
-      if (cashOutEl) cashOutEl.innerText = '₹ ' + formatINR(Math.round(cashOut));
+      if (cashOutEl) cashOutEl.innerText = '₹' + formatINR(Math.round(cashOut));
       const netGallaEl = document.getElementById('quickTodayNetGalla');
       if (netGallaEl) {
         const netGalla = Math.round(cashIn - cashOut);
